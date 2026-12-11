@@ -1,0 +1,13 @@
+{
+  "name": "illustration-picker",
+  "version": "1.0.0",
+  "description": "Find illustrations for slides, documents and web pages from free sources, choose them on a board in your browser, and keep their credits and licences.",
+  "author": {
+    "name": "Montaine Marteau",
+    "url": "https://github.com/MontaineMarteau"
+  },
+  "homepage": "https://github.com/MontaineMarteau/illustration-picker",
+  "repository": "https://github.com/MontaineMarteau/illustration-picker",
+  "license": "MIT",
+  "keywords": ["illustrations", "images", "slides", "licences", "credits", "wikimedia", "openverse", "unsplash"]
+}

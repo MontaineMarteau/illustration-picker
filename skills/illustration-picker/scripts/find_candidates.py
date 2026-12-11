@@ -1,0 +1,545 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Collect candidate illustrations for one slot (a slide, a document section, a block
+of a web page) from several sources, for the choice board (build_board.py).
+
+The script does not judge. It fetches, drops obvious noise (logos, thumbnails,
+duplicates, banners) and records what it knows about each image, licence included.
+The choice is made by eye on the board, by the user.
+
+Sources, all optional and cumulative:
+  --pages URL...       images of these web pages, found by the agent's web search.
+                       The most productive source, and the only one for a notion
+                       with a gesture or a template. Copyrighted: rights to check.
+  --commons "query"    Wikimedia Commons, diagrams and photos, licence per file
+  --openverse "query"  Creative Commons images (Flickr, iNaturalist, Wikimedia...),
+                       no-derivatives licences excluded
+  --museums "query"    Metropolitan Museum and Art Institute of Chicago, public
+                       domain only: timeless concepts, never a modern notion
+  --xkcd "word"        one or two words, the search is an AND on every word
+  --unsplash "query"   photos; needs the UNSPLASH_ACCESS_KEY environment variable
+
+Usage:
+    python find_candidates.py --dest illustrations --slot slide-3 \\
+        --what "only the survivors are visible" --concept "the plane with bullet holes" \\
+        --commons "survivorship bias" --xkcd "survivorship"
+    python find_candidates.py --sources
+
+Output: <dest>/_candidates/<slot>/NN-<source>.<ext> and <dest>/_candidates/<slot>.json.
+A new run adds to what is there: numbering goes on, the record merges.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import ssl
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from html import unescape
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import REPO, default_lang, say, setup_console, slug, t, usage_of  # noqa: E402
+from images import image_info  # noqa: E402
+
+LANG = default_lang()
+
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+# Wikimedia answers 429 to a client posing as a browser and serves the same call to a
+# client that gives its tool name. The Art Institute asks for the same in its own header.
+UA_TOOL = "illustration-picker/1.0 (+%s)" % REPO
+TOOL_HOSTS = ("wikimedia.org", "wikipedia.org")
+
+# A smaller image carries nothing on a 16:9 slide 1800 px wide.
+MIN_WIDTH = 500
+MIN_BYTES = 15000
+MIN_BYTES_SVG = 1500
+# What is almost never an illustration.
+NOISE = re.compile(r"logo|icon|avatar|sprite|badge|favicon|pixel|spacer|banner|"
+                   r"header|footer|thumb|placeholder|share|social|emoji|button", re.I)
+
+_ssl_hint_given = False
+
+
+def ascii_url(url):
+    """A URL urllib accepts: accents and spaces encoded, existing % escapes kept."""
+    p = urllib.parse.urlsplit(url)
+    host = p.netloc
+    if not host.isascii():
+        host = host.encode("idna").decode("ascii")
+    keep = "/%:@!$&'()*+,;=~-._"
+    return urllib.parse.urlunsplit((p.scheme, host, urllib.parse.quote(p.path, safe=keep),
+                                    urllib.parse.quote(p.query, safe=keep + "?"),
+                                    urllib.parse.quote(p.fragment, safe=keep)))
+
+
+def fetch(url, headers=None, binary=False, timeout=25):
+    h = {"User-Agent": UA,
+         "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.8" if LANG == "fr" else "en-US,en;q=0.9"}
+    host = urllib.parse.urlsplit(url).netloc
+    if any(s in host for s in TOOL_HOSTS):
+        h["User-Agent"] = UA_TOOL
+    if "artic.edu" in host:
+        h["AIC-User-Agent"] = UA_TOOL
+    # Flickr's image server answers 429 to any request carrying Accept-Language.
+    if "staticflickr.com" in host:
+        h.pop("Accept-Language", None)
+    h.update(headers or {})
+    req = urllib.request.Request(ascii_url(url), headers=h)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        d = r.read()
+    return d if binary else d.decode("utf-8", "replace")
+
+
+def explain(err):
+    """Short name of a network error; the certificate case gets its fix, once."""
+    global _ssl_hint_given
+    reason = getattr(err, "reason", err)
+    if isinstance(reason, ssl.SSLCertVerificationError) and not _ssl_hint_given:
+        _ssl_hint_given = True
+        say(LANG, "ssl_hint")
+    return type(err).__name__
+
+
+# --- Sources ----------------------------------------------------------------------
+
+# "« The surprised owl » by Lina Moreau", "Photo : Jane Doe", "© John Smith".
+# The name starts with a capital: "occupied by post-its" is not a credit.
+AUTHOR_IN_CAPTION = re.compile(r"(?:\bpar\b|\bby\b|©|\bphotos?\s*:|\bcr[ée]dits?\s*:)\s*"
+                               r"([A-ZÀ-Ý][^,;()«»\"]{1,58}?)\s*\.?\s*$", re.I)
+
+
+def _img_attribute(name):
+    # Double quotes, single quotes or none (minified HTML). The separator before the
+    # name keeps data-src out of a search for src.
+    return re.compile(r"<img\b[^>]*?[\s\"'/]%s\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'>]+))"
+                      % re.escape(name), re.I)
+
+
+IMG_SRC = (_img_attribute("src"), _img_attribute("data-src"))
+
+
+def img_srcs(html):
+    """Image addresses of an HTML fragment, entities decoded (&amp; becomes &)."""
+    out = []
+    for pattern in IMG_SRC:
+        for m in pattern.finditer(html):
+            raw = next(g for g in m.groups() if g is not None)
+            if raw:
+                out.append(unescape(raw))
+    return out
+
+
+def captions(html):
+    """Caption of each image inside a <figure>, keyed by its address.
+
+    On an article showing a photographer's work, the page author is the journalist;
+    the photographer is named only in the caption.
+    """
+    out = {}
+    for fig in re.findall(r"<figure\b.*?</figure>", html, re.I | re.S):
+        cap = re.search(r"<figcaption[^>]*>(.*?)</figcaption>", fig, re.I | re.S)
+        if not cap:
+            continue
+        text = re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", cap.group(1)))).strip()
+        if not text:
+            continue
+        for s in img_srcs(fig):
+            out[s] = text
+    return out
+
+
+def author_from_caption(text):
+    m = AUTHOR_IN_CAPTION.search(text or "")
+    if not m:
+        return ""
+    name = m.group(1).strip()
+    return name if name[:1].isupper() else ""
+
+
+def from_pages(urls):
+    """Images of web pages: og:image first, then the <img> of the body."""
+    found = []
+    for page in urls:
+        try:
+            html = fetch(page, timeout=12)
+        except Exception as e:
+            say(LANG, "page_skipped", err=explain(e), url=page[:70])
+            continue
+        title = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
+        title = unescape(re.sub(r"\s+", " ", title.group(1))).strip()[:120] if title else ""
+        author = re.search(r'name=["\']author["\'][^>]+content=["\']([^"\']+)', html, re.I)
+        author = unescape(author.group(1)) if author else ""
+        caption_of = captions(html)
+        srcs = [unescape(m.group(1)) for m in re.finditer(
+            r'property=["\']og:image["\'][^>]+content=["\']([^"\']+)', html, re.I)]
+        srcs += img_srcs(html)
+        seen = set()
+        for s in srcs:
+            if s.startswith("data:"):
+                continue
+            try:
+                u = urllib.parse.urljoin(page, s)
+            except ValueError:
+                continue
+            if u in seen or NOISE.search(u):
+                continue
+            seen.add(u)
+            c = {"url": u, "page": page, "title": title, "author": author,
+                 "source": "page", "licence": "copyright"}
+            cap = caption_of.get(s, "")
+            if cap:
+                c["title"] = cap[:120]
+                c["page_title"] = title
+                photographer = author_from_caption(cap)
+                if photographer:
+                    # The photographer becomes the author, the journalist stays recorded.
+                    c["photographer"] = c["author"] = photographer
+                    c["page_author"] = author
+            found.append(c)
+    return found
+
+
+def from_commons(query, n=12):
+    """Wikimedia Commons: diagrams and photos, each with its explicit licence."""
+    api = ("https://commons.wikimedia.org/w/api.php?action=query&format=json"
+           "&generator=search&gsrnamespace=6&gsrlimit=%d&gsrsearch=%s"
+           "&prop=imageinfo&iiprop=url|size|extmetadata&iiurlwidth=1600")
+    try:
+        d = json.loads(fetch(api % (n, urllib.parse.quote(query))))
+    except Exception as e:
+        say(LANG, "unavailable", source="Commons", err=explain(e))
+        return []
+    out = []
+    for p in (d.get("query", {}).get("pages", {}) or {}).values():
+        info = (p.get("imageinfo") or [{}])[0]
+        meta = info.get("extmetadata", {}) or {}
+        url = info.get("thumburl") or info.get("url")
+        if not url:
+            continue
+        out.append({
+            "url": url, "page": info.get("descriptionurl", ""),
+            "title": p.get("title", ""),
+            "author": re.sub(r"<[^>]+>", "", meta.get("Artist", {}).get("value", ""))[:80].strip(),
+            "licence": meta.get("LicenseShortName", {}).get("value", "see Commons"),
+            "source": "commons"})
+    return out
+
+
+def from_museums(query, n=8):
+    """Metropolitan Museum and Art Institute of Chicago, public domain only.
+
+    Images of 2000 to 4000 px on a studio background, for timeless concepts (the
+    mask, the scales, the conversation); there is no screen or sticky note in a
+    museum collection.
+    """
+    out = []
+    try:  # The Met: the search returns ids, each object needs one call.
+        # Search v1 answers 410 since 2026-10-01; v1.1 replaces it. Objects stay in v1.
+        d = json.loads(fetch("https://collectionapi.metmuseum.org/public/collection/v1.1"
+                             "/search?hasImages=true&limit=%d&offset=0&q=%s"
+                             % (n, urllib.parse.quote(query))))
+        for oid in (d.get("objectIDs") or [])[:n]:
+            try:
+                o = json.loads(fetch("https://collectionapi.metmuseum.org/public/"
+                                     "collection/v1/objects/%d" % oid, timeout=20))
+            except Exception:
+                continue
+            if not o.get("primaryImage") or not o.get("isPublicDomain"):
+                continue
+            out.append({
+                "url": o["primaryImage"], "page": o.get("objectURL", ""),
+                "title": (o.get("title") or "")[:110],
+                "author": o.get("artistDisplayName") or o.get("culture") or "",
+                "licence": "public domain (CC0)", "source": "met"})
+    except Exception as e:
+        say(LANG, "unavailable", source="Met", err=explain(e))
+
+    try:  # The Art Institute: loose search, most works are under copyright.
+        fields = "id,title,image_id,artist_title,is_public_domain"
+        d = json.loads(fetch("https://api.artic.edu/api/v1/artworks/search?limit=%d"
+                             "&fields=%s&q=%s" % (n * 2, fields, urllib.parse.quote(query))))
+        taken = 0
+        for a in d.get("data", []):
+            if not a.get("image_id") or not a.get("is_public_domain") or taken >= n:
+                continue
+            out.append({
+                # 843 px wide: larger sizes are often refused.
+                "url": "https://www.artic.edu/iiif/2/%s/full/843,/0/default.jpg" % a["image_id"],
+                "page": "https://www.artic.edu/artworks/%s" % a["id"],
+                "title": (a.get("title") or "")[:110],
+                "author": a.get("artist_title") or "",
+                "licence": "public domain (CC0)", "source": "aic"})
+            taken += 1
+    except Exception as e:
+        say(LANG, "unavailable", source="Art Institute", err=explain(e))
+    return out
+
+
+def unsplash_key():
+    return os.environ.get("UNSPLASH_ACCESS_KEY", "").strip()
+
+
+def from_unsplash(query, n=12):
+    """Unsplash through its official API: real search, exact author."""
+    key = unsplash_key()
+    if not key:
+        say(LANG, "unsplash_no_key")
+        return []
+    req = urllib.request.Request(
+        "https://api.unsplash.com/search/photos?per_page=%d&query=%s"
+        % (n, urllib.parse.quote(query)),
+        headers={"User-Agent": UA, "Authorization": "Client-ID " + key, "Accept-Version": "v1"})
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            # The demo quota is 50 an hour: saying it avoids discovering it.
+            say(LANG, "unsplash_quota", n=r.headers.get("X-Ratelimit-Remaining", "?"))
+            d = json.loads(r.read())
+    except Exception as e:
+        say(LANG, "unavailable", source="Unsplash", err=explain(e))
+        return []
+    out = []
+    for r in d.get("results", []):
+        u = r.get("user", {}) or {}
+        title = r.get("description") or r.get("alt_description") or ""
+        if r.get("sponsorship") or title.lower().startswith("sponsored by"):
+            continue  # brand photos slipped into the results
+        out.append({
+            "url": r["urls"]["raw"] + "&w=1800&q=85",
+            "page": r["links"]["html"], "title": title[:120],
+            "author": u.get("name", ""), "profile": u.get("links", {}).get("html", ""),
+            "licence": "Unsplash License", "source": "unsplash",
+            # Unsplash guidelines ask to report the download of a photo actually used:
+            # keep_choices.py does it for the kept photos, never for the candidates.
+            "download_location": r.get("links", {}).get("download_location", "")})
+    return out
+
+
+# ND (no derivatives) is left out: an image on a slide is almost always cropped.
+OPENVERSE_LICENCES = "by,by-sa,by-nc,by-nc-sa,cc0,pdm"
+OPENVERSE_COLLECTIONS = {"flickr": "Flickr", "inaturalist": "iNaturalist",
+                         "wikimedia": "Wikimedia Commons", "europeana": "Europeana",
+                         "met": "Met"}
+
+
+def openverse_licence(r):
+    lic, ver = (r.get("license") or "").lower(), r.get("license_version") or ""
+    if lic == "pdm":
+        return "public domain"
+    if lic == "cc0":
+        return "CC0"
+    return ("CC %s %s" % (lic.upper(), ver)).strip()
+
+
+def from_openverse(query, n=16):
+    """Openverse: Creative Commons images from Flickr, iNaturalist, Wikimedia, Europeana.
+
+    No key. The anonymous daily quota is printed at each search.
+    """
+    api = ("https://api.openverse.org/v1/images/?q=%s&page_size=%d&license=%s&mature=false"
+           % (urllib.parse.quote(query), n, OPENVERSE_LICENCES))
+    try:
+        req = urllib.request.Request(api, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=25) as r:
+            say(LANG, "openverse_quota",
+                n=r.headers.get("X-RateLimit-Available-anon_sustained", "?"))
+            d = json.loads(r.read())
+    except Exception as e:
+        say(LANG, "unavailable", source="Openverse", err=explain(e))
+        return []
+    out = []
+    for r in d.get("results", []):
+        if not r.get("url"):
+            continue
+        coll = r.get("source") or r.get("provider") or ""
+        out.append({
+            "url": r["url"], "page": r.get("foreign_landing_url", ""),
+            "title": (r.get("title") or "")[:120],
+            "author": (r.get("creator") or "")[:80],
+            "licence": openverse_licence(r),
+            "collection": OPENVERSE_COLLECTIONS.get(coll, coll.replace("_", " ")),
+            "attribution": r.get("attribution", ""),
+            "source": "openverse"})
+    return out
+
+
+def from_xkcd(query, n=8):
+    """xkcd: the cartoon that says the notion better than a sentence.
+
+    Search through explainxkcd, whose pages are named "1234: Title"; the number then
+    brings the official strip and its hidden text (alt). Licence CC BY-NC 2.5.
+    """
+    api = ("https://www.explainxkcd.com/wiki/api.php?action=query&format=json"
+           "&list=search&srlimit=%d&srsearch=%s" % (n, urllib.parse.quote(query)))
+    try:
+        d = json.loads(fetch(api))
+    except Exception as e:
+        say(LANG, "unavailable", source="xkcd", err=explain(e))
+        return []
+    out, seen = [], set()
+    if not d.get("query", {}).get("search"):
+        say(LANG, "xkcd_empty", q=query)
+    for p in d.get("query", {}).get("search", []):
+        m = re.match(r"^(\d+)(?:\s*:|$)", p.get("title", "").strip())
+        if not m or m.group(1) in seen:
+            continue
+        num = m.group(1)
+        seen.add(num)
+        try:
+            c = json.loads(fetch("https://xkcd.com/%s/info.0.json" % num))
+        except Exception:
+            continue
+        if not c.get("img"):
+            continue
+        out.append({
+            "url": c["img"], "page": "https://xkcd.com/%s/" % num,
+            "title": "xkcd %s, %s" % (num, c.get("safe_title", "")),
+            "note": (c.get("alt") or "")[:200],
+            "author": "Randall Munroe", "licence": "CC BY-NC 2.5", "source": "xkcd"})
+    return out
+
+
+# --- Collection -------------------------------------------------------------------
+
+def interleave(cands):
+    """One candidate of each source in turn: with --keep, the first source asked would
+    otherwise fill the whole quota and the others would never show."""
+    by_source = {}
+    for c in cands:
+        by_source.setdefault(c["source"], []).append(c)
+    queues = list(by_source.values())
+    out = []
+    while any(queues):
+        for q in queues:
+            if q:
+                out.append(q.pop(0))
+    return out
+
+
+def collect(cands, folder, keep=24):
+    """Download, filter and number the candidates; runs stack, nothing is overwritten."""
+    folder.mkdir(parents=True, exist_ok=True)
+    kept, seen = [], set()
+    numbers = [re.match(r"^(\d+)-", p.name) for p in folder.glob("[0-9]*-*")]
+    n = max([int(m.group(1)) for m in numbers if m] or [0])
+    for p in folder.glob("[0-9]*-*"):
+        try:
+            seen.add(hashlib.md5(p.read_bytes()).hexdigest())
+        except OSError:
+            pass
+    for c in cands:
+        if len(kept) >= keep:
+            break
+        try:
+            data = fetch(c["url"], binary=True, timeout=30)
+        except Exception as e:
+            explain(e)
+            continue
+        kind, w, h = image_info(data)
+        if not kind:
+            continue  # an error page or a file that is not an image
+        if len(data) < (MIN_BYTES_SVG if kind == "svg" else MIN_BYTES):
+            continue
+        digest = hashlib.md5(data).hexdigest()
+        if digest in seen:
+            continue
+        # An xkcd strip is small and often very long: it would fail the thresholds.
+        strip = c["source"] == "xkcd"
+        if kind != "svg":
+            if w < (280 if strip else MIN_WIDTH):
+                continue
+            # Three times wider than high is a banner, not an illustration.
+            if h and not strip and (w / h > 4 or h / w > 3):
+                continue
+        seen.add(digest)
+        n += 1
+        name = "%02d-%s.%s" % (n, c["source"], kind)
+        (folder / name).write_bytes(data)
+        c = dict(c, file=name, width=w, height=h, bytes=len(data))
+        c["usage"] = usage_of(c)
+        kept.append(c)
+        print("  %-18s %5d x %-5d %-9s %s" % (name, w, h, c["source"], c.get("title", "")[:45]))
+    return kept
+
+
+def sources_status():
+    rows = [("--pages", True, "src_pages"), ("--commons", True, "src_commons"),
+            ("--openverse", True, "src_openverse"), ("--museums", True, "src_museums"),
+            ("--xkcd", True, "src_xkcd"), ("--unsplash", bool(unsplash_key()), "src_unsplash")]
+    for flag, is_open, key in rows:
+        print("  %-12s %-7s %s" % (flag, t(LANG, "open" if is_open else "closed"), t(LANG, key)))
+
+
+def main(argv=None):
+    global LANG
+    setup_console()
+    ap = argparse.ArgumentParser(description="Collect candidate illustrations for one slot")
+    ap.add_argument("--sources", action="store_true", help="say which sources are open, then exit")
+    ap.add_argument("--dest", help="folder where the chosen images will go")
+    ap.add_argument("--slot", help="name of the place that needs an image, e.g. slide-3")
+    ap.add_argument("--what", default="", help="what the image must teach, shown on the board")
+    ap.add_argument("--concept", default="",
+                    help="the idea searched in this run, e.g. \"the sieve\"; runs stack")
+    ap.add_argument("--pages", nargs="*", default=[], help="web pages to search for images")
+    ap.add_argument("--commons", default="")
+    ap.add_argument("--openverse", default="")
+    ap.add_argument("--museums", default="")
+    ap.add_argument("--xkcd", default="")
+    ap.add_argument("--unsplash", default="")
+    ap.add_argument("--keep", type=int, default=24, help="maximum candidates kept in this run")
+    ap.add_argument("--lang", choices=("fr", "en"), help="language of the messages")
+    a = ap.parse_args(argv)
+    if a.lang:
+        LANG = a.lang
+
+    if a.sources:
+        sources_status()
+        return 0
+    if not (a.slot and a.dest):
+        ap.error(t(LANG, "need_slot"))
+    if re.search(r"[=?#]", a.slot):
+        say(LANG, "bad_slot", slot=a.slot)
+        return 2
+
+    cands = []
+    if a.pages:
+        cands += from_pages(a.pages)
+    if a.commons:
+        cands += from_commons(a.commons)
+    if a.xkcd:
+        cands += from_xkcd(a.xkcd)
+    if a.museums:
+        cands += from_museums(a.museums)
+    if a.unsplash:
+        cands += from_unsplash(a.unsplash)
+    if a.openverse:
+        cands += from_openverse(a.openverse)
+    if not cands:
+        say(LANG, "nothing")
+        return 1
+
+    name = slug(a.slot)
+    base = Path(a.dest) / "_candidates"
+    record = base / (name + ".json")
+    old = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
+    if a.concept:
+        for c in cands:
+            c["concept"] = a.concept
+    say(LANG, "downloading", slot=a.slot, n=len(cands))
+    kept = collect(interleave(cands), base / name, a.keep)
+    rec = {"slot": a.slot, "what": a.what or old.get("what", ""),
+           "folder": name,
+           "recommended": old.get("recommended", []),
+           "candidates": old.get("candidates", []) + kept}
+    record.write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
+    say(LANG, "added", n=len(kept), total=len(rec["candidates"]), file=record)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

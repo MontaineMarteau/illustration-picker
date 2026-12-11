@@ -1,0 +1,15 @@
+{
+  "name": "illustration-picker",
+  "description": "One plugin: illustration-picker, a method and three scripts to find, choose and credit illustrations.",
+  "owner": {
+    "name": "Montaine Marteau",
+    "url": "https://github.com/MontaineMarteau"
+  },
+  "plugins": [
+    {
+      "name": "illustration-picker",
+      "source": "./",
+      "description": "Find illustrations for slides, documents and web pages from free sources, choose them on a board in your browser, and keep their credits and licences."
+    }
+  ]
+}
