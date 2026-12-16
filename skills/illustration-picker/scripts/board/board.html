@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>{{CSS}}</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="filters"></defs></svg>
+
+<aside id="side">
+  <header><h1 title="{{FOLDER}}">{{TITLE}}</h1><span id="progress"></span>
+    <button type="button" class="main" id="copy"></button></header>
+  <div id="scene">
+    <p id="place" class="place"></p>
+    <div id="preview"></div>
+    <div id="elsewhere"></div>
+    <p id="status" role="status"></p>
+    <p id="usage"></p>
+    <h2 id="slot-title"></h2>
+    <p id="what"></p>
+    <div class="row">
+      <button type="button" class="small" id="adjust" data-t="adjust" data-tt="adjust_tip"></button>
+      <button type="button" class="small" id="none" aria-haspopup="true" data-t="none_fits"></button>
+      <button type="button" class="small strong" id="next" data-t="next"></button>
+    </div>
+  </div>
+  <nav id="slots"></nav>
+  <footer><button type="button" class="link" id="help-button" data-t="shortcuts"></button><button type="button" class="link" id="lang" data-t="switch"></button><button type="button" class="link" id="clear" data-t="clear"></button></footer>
+</aside>
+
+<main id="wall">
+  <span class="seg" id="filter"><button type="button" data-k="" data-t="f_all"></button><button type="button" data-k="photo" data-t="f_photo"></button><button type="button" data-k="drawing" data-t="f_drawing"></button></span>
+  <div id="grids"></div>
+</main>
+
+<div id="menu" class="bubble">
+  <button type="button" data-v="MORE" data-t="more"></button>
+  <input id="idea" spellcheck="false" data-tp="idea_placeholder">
+  <button type="button" data-v="NONE" data-t="none"></button>
+  <button type="button" data-v="LATER" data-t="later"></button>
+</div>
+<div id="help" class="bubble"><kbd>&larr;</kbd> <kbd>&rarr;</kbd> <span data-t="h_try"></span><br><kbd data-t="k_enter"></kbd> <span data-t="h_choose"></span><br><kbd>X</kbd> <span data-t="h_discard"></span><br>
+  <kbd data-t="k_space"></kbd> <span data-t="h_enlarge"></span><br><kbd>&uarr;</kbd> <kbd>&darr;</kbd> <span data-t="h_slot"></span><br><kbd>U</kbd> <span data-t="h_undo"></span></div>
+
+<div id="viewer" role="dialog">
+  <div id="stage"></div>
+  <div class="bar">
+    <button type="button" id="v-prev" data-tt="v_prev">&larr;</button><button type="button" id="v-next" data-tt="v_next">&rarr;</button>
+    <button type="button" class="main" id="v-choose"></button>
+    <span class="seg" id="fit"><button type="button" data-whole="0" data-t="cropped"></button><button type="button" data-whole="1" data-t="whole"></button></span>
+    <label class="zoom"><span data-t="zoom"></span> <input type="range" id="zoom" min="1" max="5" step="0.01"></label>
+    <select id="format" data-tt="format"></select>
+    <span id="tints"></span>
+    <button type="button" id="v-close" data-t="close"></button>
+  </div>
+  <p id="caption"></p>
+</div>
+<div id="toast" role="alert"><span></span><button type="button" data-t="undo"></button></div>
+<textarea id="summary" readonly tabindex="-1" aria-hidden="true"></textarea>
+<script>const D = {{DATA}};
+{{JS}}</script>
+</body></html>

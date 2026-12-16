@@ -6,16 +6,22 @@ A skill for Claude Code and other coding agents that finds illustrations for a s
 
 ![The choice board](docs/board.png)
 
-*Thumbnails: Wikimedia Commons and Metropolitan Museum of Art, author and licence under each card.*
+*The image under the mouse is tried in the real slide; one click chooses it. Images: Metropolitan Museum of Art and Art Institute of Chicago, public domain.*
 
 ## How it works
 
 1. **You ask your agent**: "Find an illustration for my slide on survivorship bias." The agent writes one sentence per slot on what the image must show, and plans two or three concepts.
-2. **The agent searches** Wikimedia Commons, Openverse (Creative Commons images from Flickr, iNaturalist and others), the Metropolitan Museum and the Art Institute of Chicago, xkcd, Unsplash, and the web pages its own search found. Logos, thumbnails, banners and duplicates are dropped.
-3. **You choose on the board.** Every candidate shows its source, author, size and a usage badge: free to use, credit required, non-commercial, rights to check. The agent marks the ones it recommends; it never hides the others. For each slot you keep an image, ask for another search, give an idea to search, or decide there is no image. You paste the summary back into the conversation.
-4. **The agent records your choice**: each image is copied as `<folder>/<slot>.<ext>`, with its credit line in `credits.json` and a line in `SOURCES.md`. It warns you about every image whose licence restricts its use.
+2. **The agent searches** Wikimedia Commons, Openverse (Creative Commons images from Flickr, iNaturalist and others), the Metropolitan Museum and the Art Institute of Chicago, xkcd, Unsplash, Pixabay, and the web pages its own search found. Logos, thumbnails, banners and duplicates are dropped.
+3. **You choose on the board**, one slot at a time. Hover an image to try it in its slide, click to choose it. You can crop it, turn it black and white or tint it, discard the ones you do not want, ask for more in the same style, drag an image to another slot, or say that no image is needed. The licence of the image shown is written under the slide: free to use, credit required, non-commercial, rights to check. The agent stars the ones it recommends; it never hides the others. You paste the summary back into the conversation.
+4. **The agent records your choice**: each image is copied as `<folder>/<slot>.<ext>`, with your crop and colour, its credit line in `credits.json` and a line in `SOURCES.md`. It warns you about every image whose licence restricts its use.
 
 The board and the messages are in English or French, after your browser and system language.
+
+### Seeing the image in its place
+
+- **A slide**: give the agent your `.pptx`. With PowerPoint on Windows, the board shows your real slides. A slot called `slide-3` is slide 3. Without PowerPoint, the image is shown alone.
+- **A web page or an article**: give the agent a screenshot of each place where the image appears (top of the article, list of articles, share card). You choose once and see it everywhere.
+- **A set of logos or badges**: several images can be kept for one slot.
 
 ## Install
 
@@ -50,14 +56,27 @@ Codex runs commands in a sandbox that has no network access by default, and the 
 
 ### Requirements
 
-- **Python 3.10 or later**, with no extra package. Check with `python3 --version` (Mac, Linux) or `py -3 --version` (Windows). To install it: [python.org](https://www.python.org/downloads/), or `winget install Python.Python.3.12` on Windows, or `brew install python` on a Mac. On a Mac with Python from python.org, run once *Install Certificates.command* from the Python folder in Applications.
-- **Optional, Unsplash photos**: an Access Key from [unsplash.com/developers](https://unsplash.com/developers) (create an app, copy the Access Key), in the `UNSPLASH_ACCESS_KEY` environment variable. Every other source works without a key.
+- **Python 3.10 or later**. The search, the board and the credits need no extra package. Check with `python3 --version` (Mac, Linux) or `py -3 --version` (Windows). To install it: [python.org](https://www.python.org/downloads/), or `winget install Python.Python.3.12` on Windows, or `brew install python` on a Mac. On a Mac with Python from python.org, run once *Install Certificates.command* from the Python folder in Applications.
+- **Optional, crop and colours**: `pip install pillow`. Without it the board hides them.
+- **Optional, your real slides**: PowerPoint on Windows, and `pip install pillow python-pptx pywin32`. A copy of the deck is exported; yours is never opened.
+- **Optional, Unsplash photos**: an Access Key from [unsplash.com/developers](https://unsplash.com/developers) (create an app, copy the Access Key), in the `UNSPLASH_ACCESS_KEY` environment variable.
+- **Optional, Pixabay drawings**: the key shown on [pixabay.com/api/docs](https://pixabay.com/api/docs/) once you are signed in, in the `PIXABAY_API_KEY` environment variable. Images flagged as generated by AI are left out. Every other source works without a key.
+
+### Settings
+
+None is needed. To add your own colours, or always use the same language, write `~/.illustration-picker.json`:
+
+```json
+{"lang": "en", "colours": {"brand": "#007F9E"}}
+```
+
+The other settings are listed at the top of `scripts/settings.py`.
 
 ## Licences of the images
 
 | Badge | Licences | What it allows |
 |---|---|---|
-| free to use | public domain, CC0, Unsplash License | any use, credit welcome |
+| free to use | public domain, CC0, Unsplash and Pixabay licences | any use, credit welcome |
 | credit required | CC BY, CC BY-SA | any use, with the credit line |
 | non-commercial | CC BY-NC, xkcd | never in a paid deliverable |
 | rights to check | images taken from web pages | ask the rights holder, or use only where the law allows (teaching, quotation) |
@@ -66,7 +85,7 @@ Images from web pages are the most useful for a notion with a template or a gest
 
 ## What leaves your computer
 
-The search words go to the sources you use, and the images are downloaded from them: `commons.wikimedia.org`, `upload.wikimedia.org`, `api.openverse.org` and the image hosts it points to (such as `live.staticflickr.com`), `collectionapi.metmuseum.org`, `images.metmuseum.org`, `api.artic.edu`, `www.artic.edu`, `www.explainxkcd.com`, `xkcd.com`, `imgs.xkcd.com`, `api.unsplash.com`, `images.unsplash.com`, and the web pages given to the search. Nothing else: no account, no statistics. The plugin has no hook and no server; it runs three Python scripts when the agent calls them.
+The search words go to the sources you use, and the images are downloaded from them: `commons.wikimedia.org`, `upload.wikimedia.org`, `thumb.wikimedia.org`, `api.openverse.org` and the image hosts it points to (such as `live.staticflickr.com`), `collectionapi.metmuseum.org`, `images.metmuseum.org`, `api.artic.edu`, `www.artic.edu`, `www.explainxkcd.com`, `xkcd.com`, `imgs.xkcd.com`, `api.unsplash.com`, `images.unsplash.com`, `pixabay.com`, and the web pages given to the search. Nothing else: no account, no statistics. The plugin has no hook and no server; it runs three Python scripts when the agent calls them.
 
 ## Files
 
@@ -82,7 +101,7 @@ The search words go to the sources you use, and the images are downloaded from t
 
 This is the December 2026 version, shared as it is. The scripts depend on public APIs that change: two of them changed between October and December 2026. If a source stops answering, the others go on, and `python find_candidates.py --sources` says which sources are open.
 
-Tests: `python -m unittest discover -s tests`, and `NETWORK=1 python -m unittest discover -s tests` for the real calls.
+Tests: `python -m unittest discover -s tests`. The tests of the page need `pip install playwright pillow python-pptx` and `playwright install chromium`, and are skipped without them. `NETWORK=1` adds the real calls to the sources.
 
 ## Licence
 

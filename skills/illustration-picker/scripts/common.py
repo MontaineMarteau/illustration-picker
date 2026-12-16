@@ -2,13 +2,16 @@
 """Shared helpers: console setup, language, slot names, licences, credits, texts.
 
 Every message a user can read exists in French and in English. The language comes
-from --lang, else the ILLUSTRATION_PICKER_LANG variable, else the system locale.
+from --lang, else the ILLUSTRATION_PICKER_LANG variable, else the settings, else the
+system locale.
 """
 import locale
 import os
 import re
 import sys
 import urllib.parse
+
+from settings import SETTINGS
 
 REPO = "https://github.com/MontaineMarteau/illustration-picker"
 
@@ -24,7 +27,7 @@ def setup_console():
 
 
 def default_lang():
-    env = os.environ.get("ILLUSTRATION_PICKER_LANG", "").lower()[:2]
+    env = (os.environ.get("ILLUSTRATION_PICKER_LANG", "") or SETTINGS["lang"]).lower()[:2]
     if env in ("fr", "en"):
         return env
     try:
@@ -41,10 +44,23 @@ def slug(name):
     return re.sub(r"[^A-Za-z0-9._-]", "-", name.strip())
 
 
-def board_id(dest):
-    """Identifier written at the top of the board summary, checked before saving."""
-    from pathlib import Path
-    return slug(Path(dest).resolve().name) or "illustrations"
+# A drawing, a comic or a diagram is never cropped without being asked, and filters apart.
+# Counting colours was tried: four photos out of ten came out wrong.
+DRAWING = re.compile(
+    r"\b(comics?|cartoons?|strips?|bd|bandes? dessinées?|dessins?|drawings?|illustrations?|sketch\w*|croquis|"
+    r"gravures?|engravings?|schémas?|diagrams?|diagrammes?|infographi\w+|pictos?|icons?|clip ?art|vector|woodcut|"
+    r"frise|commitstrip|monkeyuser|xkcd|oatmeal)\b", re.I)
+
+
+def kind_of(c):
+    """photo or drawing; a "kind" written in the record wins over the guess."""
+    if c.get("kind") in ("photo", "drawing"):
+        return c["kind"]
+    if c.get("source") in ("unsplash", "pexels"):
+        return "photo"
+    if c.get("source") == "xkcd" or re.search(r"\.(svg|gif)(\b|$)", c.get("url", ""), re.I):
+        return "drawing"
+    return "drawing" if DRAWING.search(" ".join(str(c.get(k) or "") for k in ("title", "concept", "page"))) else "photo"
 
 
 # --- Licences -------------------------------------------------------------------
@@ -55,35 +71,47 @@ USAGES = ("free", "credit", "non_commercial", "copyright")
 def usage_of(c):
     """What the licence allows, in four classes shown on the board and in SOURCES.md.
 
-    free            public domain, CC0, Unsplash License: use freely (credit welcome)
+    free            public domain, CC0, Unsplash and Pixabay licences: use freely (credit welcome)
     credit          Creative Commons BY or BY-SA: use with the credit line
     non_commercial  any NC licence, xkcd included: never in a paid deliverable
     copyright       an image taken from a web page: rights to check before any use
     """
     src = c.get("source", "")
     lic = (c.get("licence") or "").upper()
-    if src == "page":
+    if c.get("usage") in USAGES:
+        return c["usage"]
+    if src in ("page", "google"):
         return "copyright"
     if src == "xkcd" or re.search(r"\bNC\b", lic):
         return "non_commercial"
-    if src in ("met", "aic", "unsplash"):
+    if src in ("met", "aic", "unsplash", "pixabay", "pexels"):
         return "free"
-    if lic in ("CC0", "PDM") or "PUBLIC DOMAIN" in lic or lic.startswith("PD"):
+    if lic in ("CC0", "PDM") or re.search("PUBLIC DOMAIN|DOMAINE PUBLIC", lic) or lic.startswith("PD"):
         return "free"
     return "credit"
 
 
-def credit_line(c, lang):
-    """The credit to print next to the image, built from the record of the candidate."""
+def credit_line(c, lang, changed=False):
+    """The credit to print next to the image, built from the record of the candidate.
+
+    Creative Commons asks to say that an image was cropped or coloured.
+    """
+    line = _credit(c, lang)
+    return line + (", modifiée" if lang == "fr" else ", modified") if changed and "CC BY" in line else line
+
+
+def _credit(c, lang):
     fr = lang == "fr"
     src = c.get("source", "")
     author = (c.get("author") or "").strip()
     pd = "domaine public" if fr else "public domain"
-    if src == "unsplash":
+    banks = {"unsplash": "Unsplash", "pexels": "Pexels", "pixabay": "Pixabay"}
+    if src in banks:
         if not author:
-            return "Unsplash"
-        return ("Photo : %s, Unsplash" if fr else "Photo: %s, Unsplash") % author
-    if src == "openverse":
+            return banks[src]
+        head = "Photo" if kind_of(c) == "photo" else "Illustration"
+        return "%s%s: %s, %s" % (head, " " if fr else "", author, banks[src])
+    if src in ("openverse", "flickr"):
         licence = c.get("licence", "")
         if licence in ("public domain",):
             licence = pd
@@ -98,7 +126,7 @@ def credit_line(c, lang):
     if src in ("met", "aic"):
         museum = "Metropolitan Museum of Art" if src == "met" else "Art Institute of Chicago"
         return ", ".join(x for x in (author, museum, pd) if x)
-    if src == "page":
+    if src in ("page", "google"):
         host = urllib.parse.urlparse(c.get("page", "")).netloc.replace("www.", "")
         host = host or "SOURCES.md"
         if c.get("photographer"):
@@ -137,11 +165,9 @@ MESSAGES = {
         "board_written": "{slots} emplacement(s), {n} vignettes -> {file}",
         "board_opened": "Ouverte dans le navigateur. Sinon, ouvrez ce fichier : {file}",
         "board_js_broken": "ATTENTION, le JavaScript de la planche est cassé :",
-        "header_unreadable": "En-tête du récapitulatif illisible : {line}",
         "header_mismatch": ("ARRÊT : ce récapitulatif vient de la planche « {got} », or --dest "
                             "désigne « {want} ». Rien n'a été écrit."),
         "no_recap": "Ni --choice ni récapitulatif : {file} est absent.",
-        "not_a_pair": "  ignoré (ni « EMPLACEMENT = fichier » ni « EMPLACEMENT ? ... ») : {line}",
         "no_record_for": "  {slot:<16} fiche introuvable",
         "taken_from": "  {slot:<16} {file} vient de {src}, repris de là",
         "ambiguous": "  {slot:<16} {file} existe dans {where} : préciser, par exemple {slot} = {first}/{file}",
@@ -150,14 +176,29 @@ MESSAGES = {
         "kept": "  {slot:<16} {name:<26} {credit}",
         "warn_copyright": "    ATTENTION : image prise sur une page web, droits à vérifier avant toute diffusion",
         "warn_nc": "    ATTENTION : licence non commerciale, jamais dans un livrable vendu",
-        "none": "  {slot:<16} sans image",
-        "later": "  {slot:<16} décision plus tard",
-        "more": "  {slot:<16} à relancer, avec d'autres mots et d'autres sources",
-        "idea": "  {slot:<16} à relancer sur cette idée : {idea}",
         "summary": "\n{n} image(s) retenue(s) dans {dest} ; credits.json et SOURCES.md à jour.",
         "nothing_kept": "Aucune image retenue.",
         "unsplash_reported": "  Unsplash prévenu pour {file} ({author})",
         "unsplash_report_failed": "  Unsplash non prévenu pour {file} ({err})",
+        "pixabay_no_key": "  Pixabay sauté : pas de variable PIXABAY_API_KEY",
+        "pixabay_no_ai_flag": "  Pixabay ne dit plus quelles images sont générées par IA : les vérifier sur leur page",
+        "src_pixabay": "photos, et --pixabay-drawings pour les dessins ; variable PIXABAY_API_KEY",
+        "slides_export": "  slides de « {deck} » : export par PowerPoint, une minute environ",
+        "slides_failed": "  ATTENTION, slides non exportées ({err}). L'image s'affiche sans la slide.",
+        "slides_missing": "  Pour voir l'image dans la slide : PowerPoint sous Windows, et pip install python-pptx pywin32 pillow.",
+        "no_pillow": "  Recadrage et couleurs masqués : pip install pillow pour les avoir.",
+        "two_boards": "ARRÊT : deux planches dans le même texte, {a} et {b}. Rien n'a été écrit.",
+        "folder_mismatch": "ARRÊT : ce récapitulatif vient de « {got} », or --dest désigne « {want} ». Rien n'a été écrit.",
+        "bad_credits": "ARRÊT : credits.json illisible ou écrit par un autre outil ({why}). Rien n'a été écrit.",
+        "unreadable": "  {slot:<16} ligne illisible, rien d'enregistré : {why}",
+        "copy_failed": "  {slot:<16} {file} illisible, rien d'enregistré : {why}",
+        "bad_crop": "cadrage vide",
+        "unknown": "« {text} » non reconnu",
+        "need_pillow": "recadrer ou colorer demande Pillow (pip install pillow)",
+        "replaced": "  {slot:<16} {name} remplacée et retirée : vérifier que le document ne la cite plus",
+        "whole": "« entière » : poser l'image sans la rogner.",
+        "todo": "\nÀ faire, lu dans le récapitulatif :",
+        "failed": "\nATTENTION : {n} ligne(s) non enregistrée(s), voir plus haut.",
         "sources_title": "# Sources des images",
         "sources_head": ("| Fichier | Emplacement | Source | Licence | Usage | Auteur | Origine |\n"
                          "|---|---|---|---|---|---|---|"),
@@ -188,11 +229,9 @@ MESSAGES = {
         "board_written": "{slots} slot(s), {n} thumbnails -> {file}",
         "board_opened": "Opened in the browser. If not, open this file: {file}",
         "board_js_broken": "WARNING, the board's JavaScript is broken:",
-        "header_unreadable": "Unreadable summary header: {line}",
         "header_mismatch": ("STOP: this summary comes from the board \"{got}\", but --dest "
                             "points to \"{want}\". Nothing was written."),
         "no_recap": "Neither --choice nor a summary: {file} is missing.",
-        "not_a_pair": "  skipped (neither \"SLOT = file\" nor \"SLOT ? ...\"): {line}",
         "no_record_for": "  {slot:<16} record not found",
         "taken_from": "  {slot:<16} {file} comes from {src}, taken from there",
         "ambiguous": "  {slot:<16} {file} exists in {where}: be specific, e.g. {slot} = {first}/{file}",
@@ -201,14 +240,29 @@ MESSAGES = {
         "kept": "  {slot:<16} {name:<26} {credit}",
         "warn_copyright": "    WARNING: image taken from a web page, check the rights before sharing",
         "warn_nc": "    WARNING: non-commercial licence, never in a paid deliverable",
-        "none": "  {slot:<16} no image",
-        "later": "  {slot:<16} decide later",
-        "more": "  {slot:<16} search again, with other words and other sources",
-        "idea": "  {slot:<16} search again for this idea: {idea}",
         "summary": "\n{n} image(s) kept in {dest}; credits.json and SOURCES.md updated.",
         "nothing_kept": "No image kept.",
         "unsplash_reported": "  Unsplash notified for {file} ({author})",
         "unsplash_report_failed": "  Unsplash not notified for {file} ({err})",
+        "pixabay_no_key": "  Pixabay skipped: no PIXABAY_API_KEY variable",
+        "pixabay_no_ai_flag": "  Pixabay no longer says which images are generated by AI: check them on their page",
+        "src_pixabay": "photos, and --pixabay-drawings for drawings; PIXABAY_API_KEY variable",
+        "slides_export": "  slides of \"{deck}\": export through PowerPoint, about a minute",
+        "slides_failed": "  WARNING, slides not exported ({err}). The image is shown without the slide.",
+        "slides_missing": "  To see the image in its slide: PowerPoint on Windows, and pip install python-pptx pywin32 pillow.",
+        "no_pillow": "  Crop and colours hidden: pip install pillow to have them.",
+        "two_boards": "STOP: two boards in the same text, {a} and {b}. Nothing was written.",
+        "folder_mismatch": "STOP: this summary comes from \"{got}\", but --dest points to \"{want}\". Nothing was written.",
+        "bad_credits": "STOP: credits.json unreadable or written by another tool ({why}). Nothing was written.",
+        "unreadable": "  {slot:<16} unreadable line, nothing saved: {why}",
+        "copy_failed": "  {slot:<16} {file} unreadable, nothing saved: {why}",
+        "bad_crop": "empty crop",
+        "unknown": "\"{text}\" not recognised",
+        "need_pillow": "cropping or colouring needs Pillow (pip install pillow)",
+        "replaced": "  {slot:<16} {name} replaced and removed: check that the document no longer uses it",
+        "whole": "\"whole\": place the image without cutting it.",
+        "todo": "\nStill to do, read in the summary:",
+        "failed": "\nWARNING: {n} line(s) not saved, see above.",
         "sources_title": "# Image sources",
         "sources_head": ("| File | Slot | Source | Licence | Usage | Author | Origin |\n"
                          "|---|---|---|---|---|---|---|"),
@@ -236,76 +290,83 @@ def say(lang, key, **kw):
 
 BOARD_TEXT = {
     "fr": {
-        "title_suffix": "choix des illustrations",
-        "intro": ("Cliquez une vignette pour l'agrandir (flèches pour passer à la suivante, "
-                  "Entrée pour la garder, Échap pour fermer). « Garder » choisit l'image, un "
-                  "second clic annule. Le récapitulatif se remplit en bas : copiez-le dans la "
-                  "conversation avec votre agent. Rien n'est supprimé, les images écartées "
-                  "restent dans _candidates/."),
-        "filter": "Ne montrer que ce qui reste à choisir",
-        "tidy": "Ranger ce qui est choisi",
-        "left": "({n} à traiter)",
-        "none_left": "(rien à traiter)",
-        "all_done": "Tout est choisi. Décochez la case ci-dessus pour tout revoir.",
-        "candidates": "{n} candidats, {c} concept(s)",
-        "keep": "Garder",
-        "keep_this": "Garder celle-ci",
-        "keep_for": "Garder pour cet emplacement",
-        "close": "Fermer",
-        "copy": "Copier le récapitulatif",
-        "copied": "Copié",
-        "clear": "Tout effacer",
-        "more": "Cherche autre chose",
-        "idea_label": "Cherche sur cette idée",
-        "idea_placeholder": "ex. un sablier qui se vide",
-        "none": "Pas besoin d'image",
-        "later": "Je décide plus tard",
-        "recommended": "conseillé",
-        "already": "déjà retenue",
-        "enlarge": "agrandir",
-        "origin": "page d'origine",
-        "count": "{n} emplacement(s) tranché(s) sur {total}",
         "error": "Erreur dans la page, les boutons ne répondront pas : ",
-        "switch": "English",
-        "u_free": "libre",
-        "u_credit": "crédit obligatoire",
-        "u_non_commercial": "non commercial",
+        "copy": "Copier mes choix", "copy_short": "Copier",
+        "copied": "Copié. Collez-le dans la conversation avec votre agent.",
+        "left": "{n} à choisir", "all_done": "Tout est choisi",
+        "adjust": "Recadrer", "adjust_tip": "Recadrer l'image choisie, changer sa couleur",
+        "none_fits": "Aucune ne va", "next": "Suivante →",
+        "shortcuts": "Raccourcis clavier", "clear": "Tout effacer", "switch": "English",
+        "cleared": "Choix effacés. Les images déjà enregistrées restent.",
+        "slots_label": "Les emplacements", "images_label": "Les images proposées",
+        "f_all": "Tout", "f_photo": "Photos", "f_drawing": "Dessins",
+        "more": "Cherche autre chose", "idea_placeholder": "Cherche plutôt… (facultatif)",
+        "none": "Pas d'image ici", "none_several": "Aucune à garder", "later": "Je déciderai plus tard",
+        "h_try": "essayer une image", "h_choose": "la choisir", "h_discard": "l'écarter",
+        "h_enlarge": "la voir en grand", "h_slot": "changer d'emplacement", "h_undo": "annuler",
+        "k_enter": "Entrée", "k_space": "Espace",
+        "v_prev": "Image précédente", "v_next": "Image suivante",
+        "choose": "Choisir", "chosen": "✓ Choisie", "keep": "Garder", "kept_one": "✓ Gardée",
+        "cropped": "Cadrée", "whole": "Entière", "zoom": "Zoom", "close": "Fermer", "undo": "Annuler",
+        "format": "Format de l'image", "f_origin": "Format d'origine", "f_square": "Carré", "f_portrait": "3:4 vertical",
+        "s_again": "D'autres images seront cherchées", "s_none": "Pas d'image ici", "s_later": "À décider plus tard",
+        "s_kept_1": "{n} image gardée", "s_kept_n": "{n} images gardées",
+        "s_several": "Cliquez toutes celles que vous voulez garder.", "s_chosen": "Choisie",
+        "s_already": "Déjà enregistrée. Cliquez une autre image pour la remplacer.",
+        "s_open": "Passez sur une image pour l'essayer, cliquez pour la choisir.",
+        "s_trying": "Essai. Cliquez pour la choisir.", "s_trying_several": "Cliquez pour la garder.",
+        "undone": "Geste annulé", "moved": "Posée sur « {slot} »", "discarded_one": "Écartée",
+        "recommended": "Conseillée", "t_enlarge": "Voir en grand (Espace)", "t_discard": "Écarter (X)",
+        "like": "+ comme ça", "t_like": "En chercher d'autres dans ce style", "restore": "Remettre",
+        "from": "Venue de « {slot} »", "latest": "Dernière recherche", "discarded": "Images écartées ({n})",
+        "empty_kind": "Aucune image de ce genre ici.", "empty": "Plus aucune image ici.",
+        "origin": "page d'origine",
+        "c_colours": "En couleurs", "c_bw": "Noir et blanc", "c_tint": "Teinte {name}", "c_other": "Une autre couleur",
+        "c_blue": "bleue", "c_green": "verte", "c_orange": "orange", "c_red": "rouge",
+        "u_free": "libre", "u_credit": "crédit obligatoire", "u_non_commercial": "non commercial",
         "u_copyright": "droits à vérifier",
+        "r_board": "planche", "r_folder": "dossier", "r_none": "sans image", "r_later": "plus tard",
+        "r_like": "comme", "r_more": "autre chose", "r_crop": "cadrage", "r_whole": "entière",
+        "r_bw": "noir et blanc", "r_tint": "teinte",
     },
     "en": {
-        "title_suffix": "choosing illustrations",
-        "intro": ("Click a thumbnail to enlarge it (arrows for the next one, Enter to keep "
-                  "it, Escape to close). \"Keep\" chooses the image, a second click undoes it. "
-                  "The summary fills in at the bottom: copy it into the conversation with your "
-                  "agent. Nothing is deleted, images you leave stay in _candidates/."),
-        "filter": "Show only what is left to choose",
-        "tidy": "Put away what is decided",
-        "left": "({n} left)",
-        "none_left": "(nothing left)",
-        "all_done": "Everything is decided. Untick the box above to see it all again.",
-        "candidates": "{n} candidates, {c} concept(s)",
-        "keep": "Keep",
-        "keep_this": "Keep this one",
-        "keep_for": "Keep for this slot",
-        "close": "Close",
-        "copy": "Copy the summary",
-        "copied": "Copied",
-        "clear": "Clear all",
-        "more": "Search for something else",
-        "idea_label": "Search for this idea",
-        "idea_placeholder": "e.g. an hourglass running out",
-        "none": "No image needed",
-        "later": "I'll decide later",
-        "recommended": "recommended",
-        "already": "already kept",
-        "enlarge": "enlarge",
-        "origin": "source page",
-        "count": "{n} of {total} slot(s) decided",
         "error": "Error in the page, buttons will not respond: ",
-        "switch": "Français",
-        "u_free": "free to use",
-        "u_credit": "credit required",
-        "u_non_commercial": "non-commercial",
+        "copy": "Copy my choices", "copy_short": "Copy",
+        "copied": "Copied. Paste it into the conversation with your agent.",
+        "left": "{n} to choose", "all_done": "Everything is chosen",
+        "adjust": "Crop", "adjust_tip": "Crop the chosen image, change its colour",
+        "none_fits": "None fits", "next": "Next →",
+        "shortcuts": "Keyboard shortcuts", "clear": "Clear all", "switch": "Français",
+        "cleared": "Choices cleared. Images already saved stay.",
+        "slots_label": "The slots", "images_label": "The images proposed",
+        "f_all": "All", "f_photo": "Photos", "f_drawing": "Drawings",
+        "more": "Search for something else", "idea_placeholder": "Search for… (optional)",
+        "none": "No image here", "none_several": "None to keep", "later": "I'll decide later",
+        "h_try": "try an image", "h_choose": "choose it", "h_discard": "discard it",
+        "h_enlarge": "see it large", "h_slot": "change slot", "h_undo": "undo",
+        "k_enter": "Enter", "k_space": "Space",
+        "v_prev": "Previous image", "v_next": "Next image",
+        "choose": "Choose", "chosen": "✓ Chosen", "keep": "Keep", "kept_one": "✓ Kept",
+        "cropped": "Cropped", "whole": "Whole", "zoom": "Zoom", "close": "Close", "undo": "Undo",
+        "format": "Format of the image", "f_origin": "Original format", "f_square": "Square", "f_portrait": "3:4 portrait",
+        "s_again": "More images will be searched", "s_none": "No image here", "s_later": "To decide later",
+        "s_kept_1": "{n} image kept", "s_kept_n": "{n} images kept",
+        "s_several": "Click all the ones you want to keep.", "s_chosen": "Chosen",
+        "s_already": "Already saved. Click another image to replace it.",
+        "s_open": "Hover an image to try it, click to choose it.",
+        "s_trying": "Trying. Click to choose it.", "s_trying_several": "Click to keep it.",
+        "undone": "Undone", "moved": "Moved to \"{slot}\"", "discarded_one": "Discarded",
+        "recommended": "Recommended", "t_enlarge": "See large (Space)", "t_discard": "Discard (X)",
+        "like": "+ like this", "t_like": "Search for more in this style", "restore": "Restore",
+        "from": "From \"{slot}\"", "latest": "Latest search", "discarded": "Discarded images ({n})",
+        "empty_kind": "No image of this kind here.", "empty": "No image left here.",
+        "origin": "source page",
+        "c_colours": "In colour", "c_bw": "Black and white", "c_tint": "{name} tint", "c_other": "Another colour",
+        "c_blue": "Blue", "c_green": "Green", "c_orange": "Orange", "c_red": "Red",
+        "u_free": "free to use", "u_credit": "credit required", "u_non_commercial": "non-commercial",
         "u_copyright": "rights to check",
+        "r_board": "board", "r_folder": "folder", "r_none": "none", "r_later": "later",
+        "r_like": "like", "r_more": "more", "r_crop": "crop", "r_whole": "whole",
+        "r_bw": "black and white", "r_tint": "tint",
     },
 }

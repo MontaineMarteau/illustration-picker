@@ -1,111 +1,154 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Record the images chosen on the board: copy each one next to the work, write its
-credit and licence, and list what is still to search.
+Record the images chosen on the board: copy each one next to the work, with the crop and the
+colour chosen, write its credit and licence, and list what is still to do.
 
-Reads the summary copied from the board, saved as <dest>/_candidates/summary.txt
-(or given by --summary), or pairs given by --choice. The summary has five forms:
+Reads the summary copied from the board, saved as <dest>/_candidates/summary.txt (or given by
+--summary), or pairs given by --choice. In French or in English, the summary says:
 
-    # board <name>              header, checked against --dest before anything is written
+    # board <name> — <title>    header, checked against --dest before anything is written
+    # folder <path> · <date>
     SLOT = 03-commons.jpg       keep this candidate
+    SLOT = 03-commons.jpg · crop 21.8 0 56.4 100 · tint blue
+                                left, top, width and height in %; also "black and white", "whole"
     SLOT = OTHER/07-page.png    keep a candidate found for another slot
+    SLOT = 01-a.png, 04-b.png   keep several, for a set of logos
     SLOT = none                 no image for this slot
     SLOT = later                decide later
     SLOT ? more                 search again, other words and other sources
-    SLOT ? idea: an hourglass   search again for this idea
+    SLOT ? an hourglass         search again for this idea
+    SLOT ? like 02-a.jpg        search for more in the style of this one
+    SLOT x 05-b.jpg             refused: not this style
 
-For each image kept: a copy <dest>/<slot>.<ext>, its entry in <dest>/credits.json
-(credit line, licence, usage, origin) and a line in <dest>/SOURCES.md. Credits are
-never written by hand: that is how they get lost. Unsplash is notified of the photos
-kept, as its guidelines ask. Nothing is overwritten without --redo.
+For each image kept: a copy <dest>/<slot>.<ext>, its entry in <dest>/credits.json and a line in
+<dest>/SOURCES.md. Credits are never written by hand: that is how they get lost. Unsplash is
+notified of the photos kept, as its guidelines ask. The candidate itself is never changed.
+
+The board only writes what has changed, so a summary replaces the image of a slot. With
+--choice, an image already kept is replaced only with --redo.
 
 Usage:
     python keep_choices.py --dest illustrations
     python keep_choices.py --dest illustrations --choice "slide-3=02-commons.jpg"
 """
 import argparse
-import json
 import re
-import shutil
 import sys
 import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (USAGE_LABELS, board_id, credit_line, default_lang, say,  # noqa: E402
-                    setup_console, slug, t, usage_of)
+from common import (USAGE_LABELS, credit_line, default_lang, say, setup_console, slug, t,  # noqa: E402
+                    usage_of)
+from images import save_copy  # noqa: E402
+from settings import FORMAT, SETTINGS, board_id, named_folder, shown_folder  # noqa: E402
 
 LANG = default_lang()
-LINE = re.compile(r"^\s*(?P<slot>[^=?#][^=?]*?)\s*(?P<op>[=?])\s*(?P<rest>.*?)\s*$")
+IMAGE = re.compile(r"[^=]+\.(jpe?g|png|svg|gif|webp)( · |$)", re.I)
+# "none" and "later" in both languages: they are decisions, not image names.
+WORDS = {"none", "sans image", "later", "plus tard", "après le deck", "apres le deck"}
+
+
+class Refused(ValueError):
+    """Nothing can be written from this text."""
+
+
+def read_choice(value):
+    """"02-a.jpg · crop 21.8 0 56.4 100 · tint blue" -> (file, settings)."""
+    file, *more = [x.strip() for x in value.split(" · ")]
+    out = {}
+    for x in more:
+        crop = re.fullmatch(r"(?:crop|cadrage)((?:\s+\d+(?:[.,]\d+)?){4})", x)
+        tint = re.fullmatch(r"(?:tint|teinte)\s+(\S+)", x)
+        if crop:
+            out["crop"] = [float(v.replace(",", ".")) for v in crop.group(1).split()]
+            if min(out["crop"][2:]) <= 0:
+                raise ValueError(t(LANG, "bad_crop"))
+        elif x in ("whole", "entière"):
+            out["whole"] = True
+        elif x in ("black and white", "noir et blanc"):
+            out["tint"] = "bw"
+        elif tint and (tint.group(1) in SETTINGS["colours"] or re.fullmatch(r"#[0-9a-fA-F]{6}", tint.group(1))):
+            out["tint"] = tint.group(1)
+        else:
+            raise ValueError(t(LANG, "unknown", text=x))
+    return file, out
 
 
 def parse(text):
-    """The summary as (header, list of (slot, op, rest)); unreadable lines are reported."""
-    header, items = None, []
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line:
+    """The summary as {board, folder, choices: [(slot, value)], todo: [line]}. A sentence added
+    after it, by hand or by voice, is not a line of the board: it goes to the to-do list."""
+    out = {"board": "", "folder": "", "choices": [], "todo": []}
+    for line in (x.strip() for x in text.splitlines()):
+        if not line or line.startswith("```"):
             continue
-        if line.startswith("#"):
-            m = re.match(r"#\s*board\s+(\S+)", line, re.I)
-            header = m.group(1) if m else line
-            continue
-        m = LINE.match(line)
-        if not m:
-            say(LANG, "not_a_pair", line=line[:80])
-            continue
-        items.append((m.group("slot"), m.group("op"), m.group("rest")))
-    return header, items
-
-
-def records(base):
-    """Every record of the board, reachable by slot name and by file name."""
-    out = {}
-    for f in sorted(base.glob("*.json")):
-        try:
-            d = json.loads(f.read_text(encoding="utf-8"))
-        except ValueError:
-            continue
-        d.setdefault("folder", f.stem)
-        out[d.get("slot") or f.stem] = d
-        out.setdefault(f.stem, d)
+        board = re.match(r"#\s*(?:board|planche)\s+(\S+)", line, re.I)
+        folder = re.match(r"#\s*(?:folder|dossier)\s+(.+?)\s+·", line, re.I)
+        pair = re.match(r"([^=?]+?)\s*=\s*(.+)$", line)
+        if board:
+            if out["board"] and out["board"] != board.group(1):
+                raise Refused(t(LANG, "two_boards", a=out["board"], b=board.group(1)))
+            out["board"] = board.group(1)
+        elif folder:
+            out["folder"] = folder.group(1)
+        elif pair and pair.group(2).lower() not in WORDS and IMAGE.match(pair.group(2)):
+            # A set of logos keeps several images: "Logos = 06-l6.png, 11-l11.png".
+            out["choices"] += [(pair.group(1), x) for x in re.split(r"(?<=\w), (?=\S+\.\w+(?:$|,))", pair.group(2))]
+        else:
+            out["todo"].append(line)
     return out
 
 
+def check_origin(dest, said):
+    """A summary pasted into the conversation of another project would be applied to the wrong
+    images: the header says where it comes from, it is read before anything is written."""
+    if said["folder"]:
+        if named_folder(said["folder"]) != Path(dest).resolve():
+            raise Refused(t(LANG, "folder_mismatch", got=said["folder"], want=shown_folder(dest)))
+    elif said["board"]:
+        here = Path(dest).resolve()
+        if said["board"] not in (board_id(dest), slug(here.name), here.parent.parent.name):
+            raise Refused(t(LANG, "header_mismatch", got=said["board"], want=board_id(dest)))
+
+
 def find(recs, slot, file):
-    """(record, candidate) for 'file' or 'OTHER/file'; None and a message otherwise."""
-    source = None
-    if "/" in file:
-        source, file = [x.strip() for x in file.rsplit("/", 1)]
-    rec = recs.get(source or slot) or recs.get(slug(source or slot))
-    if rec:
-        c = next((x for x in rec.get("candidates", []) if x.get("file") == file), None)
-        if c:
-            return rec, c
-    if source is None:
-        # Candidates are numbered per slot: "07-page.png" exists in several folders.
-        # Found once elsewhere, it is taken and said; found several times, refused.
-        elsewhere, seen = [], set()
-        for d in recs.values():
-            if id(d) in seen or d is rec:
-                continue
-            seen.add(id(d))
-            c = next((x for x in d.get("candidates", []) if x.get("file") == file), None)
-            if c:
-                elsewhere.append((d, c))
-        if len(elsewhere) == 1:
-            say(LANG, "taken_from", slot=slot, file=file, src=elsewhere[0][0].get("slot"))
-            return elsewhere[0]
-        if len(elsewhere) > 1:
-            where = [d.get("slot") for d, _ in elsewhere]
-            say(LANG, "ambiguous", slot=slot, file=file, where=", ".join(where), first=where[0])
-            return None
-    if not rec:
+    """(folder, slot, candidate) for "file" or "OTHER/file"; None and a message otherwise.
+    Candidates set aside count: the user may take one back."""
+    source, _, file = file.rpartition("/")
+    key = slug((source or slot).strip())
+    all_of = {k: {c.get("file"): c for c in (d.get("discarded") or []) + (d.get("candidates") or [])} for k, d in recs.items()}
+    if key in recs and file in all_of[key]:
+        return key, recs[key]["slot"], all_of[key][file]
+    # Candidates are numbered per slot: "07-page.png" exists in several folders.
+    # Found once elsewhere, it is taken and said; found several times, refused.
+    elsewhere = [] if source else [k for k in recs if k != key and file in all_of[k]]
+    if len(elsewhere) == 1:
+        k = elsewhere[0]
+        say(LANG, "taken_from", slot=slot, file=file, src=recs[k]["slot"])
+        return k, recs[k]["slot"], all_of[k][file]
+    if elsewhere:
+        where = [recs[k]["slot"] for k in elsewhere]
+        say(LANG, "ambiguous", slot=slot, file=file, where=", ".join(where), first=where[0])
+    elif key not in recs:
         say(LANG, "no_record_for", slot=slot)
     else:
         say(LANG, "missing", slot=slot, file=file)
     return None
+
+
+def remove(dest, credits, slot, name):
+    """Take an image out: its credit, and its copy, to the bin when there is one."""
+    if credits.pop(name, None) is None:
+        return
+    f = Path(dest) / name
+    if f.is_file():
+        try:
+            from send2trash import send2trash
+            send2trash(str(f))
+        except Exception:
+            f.unlink()
+        say(LANG, "replaced", slot=slot, name=name)
 
 
 def notify_unsplash(c, name):
@@ -121,12 +164,130 @@ def notify_unsplash(c, name):
         say(LANG, "unsplash_report_failed", file=name, err=type(e).__name__)
 
 
-def sources_line(name, slot, c):
+def write_sources(dest, rows):
+    """One line per image in SOURCES.md. An image replaced loses its line; the rest of the file,
+    written by hand or by another tool, is not touched."""
+    f = Path(dest) / "SOURCES.md"
+    text = f.read_text(encoding="utf-8") if f.exists() else t(LANG, "sources_title") + "\n"
+    lines = text.rstrip("\n").split("\n")
+    heads = [i for i, x in enumerate(lines) if re.match(r"\|\s*(File|Fichier)\s*\|\s*(Slot|Slide|Emplacement)\s*\|", x)]
+    if not heads:
+        lines += [""] + t(LANG, "sources_head").split("\n")
+        heads = [len(lines) - 2]
+    head = heads[-1]
+    end = next((i for i in range(head, len(lines)) if not lines[i].startswith("|")), len(lines))
+    with_usage = re.search(r"\|\s*Usage\s*\|", lines[head])
+
+    def stem(x):
+        m = re.match(r"\|\s*`?([^`|]*?)(?:\.\w+)?`?\s*\|", x)
+        return m.group(1) if m else x
+    new = ["| " + " | ".join(str(v).replace("|", "/") for k, v in row if with_usage or k != "usage") + " |" for row in rows]
+    again = {stem(x) for x in new}
+    table = [x for x in lines[head + 2:end] if stem(x) not in again] + new
+    f.write_text("\n".join(lines[:head + 2] + table + lines[end:]) + "\n", encoding="utf-8")
+
+
+def row(name, slot, c):
     host = urllib.parse.urlparse(c.get("page", "")).netloc.replace("www.", "")
-    usage = USAGE_LABELS[LANG].get(c.get("usage") or usage_of(c), "")
-    cells = [name, slot, c.get("source", ""), c.get("licence", ""), usage,
-             c.get("author", "") or "-", c.get("page", "") or host]
-    return "| " + " | ".join(str(x).replace("|", "/") for x in cells) + " |"
+    return [("file", "`%s`" % name), ("slot", slot), ("source", c.get("source", "")), ("licence", c.get("licence", "")),
+            ("usage", USAGE_LABELS[LANG].get(usage_of(c), "")), ("author", c.get("author", "") or "-"),
+            ("page", c.get("page", "") or host)]
+
+
+def keep(dest, choices, replace=False, complete=False):
+    """Save the images. Returns (number kept, number of failed lines).
+
+    complete: the choices give the whole list of a set of logos, what is no longer in it goes.
+    """
+    dest = Path(dest)
+    base, recs = dest / FORMAT.folder, {f.stem: d for f, d in FORMAT.records(dest)}
+    try:
+        credits = FORMAT.read_credits(dest)
+    except ValueError as e:
+        raise Refused(t(LANG, "bad_credits", why=e))
+    rows, failed, placed, whole = [], 0, {}, False
+    slots = [s for s, _ in choices]
+    for slot, value in choices:
+        try:
+            file, chosen = read_choice(value)
+        except ValueError as e:
+            say(LANG, "unreadable", slot=slot, why=e)
+            failed += 1
+            continue
+        found = find(recs, slot, file)
+        if not found:
+            failed += 1
+            continue
+        folder, source_slot, c = found
+        stem = slug(slot).lower() + ("-" + Path(c["file"]).stem.lower() if slots.count(slot) > 1 else "")
+        name = stem + Path(c["file"]).suffix
+        # The check is on the slot, not on the file name: a new choice may have another
+        # extension (slide-1.jpg, then slide-1.png).
+        same = [n for n in credits if Path(n).stem == stem]
+        if (same or (dest / name).exists()) and not replace:
+            say(LANG, "exists", slot=slot, name=(same or [name])[0])
+            continue
+        colour = chosen.get("tint")
+        try:
+            save_copy(base / folder / c["file"], dest / name, chosen.get("crop"), SETTINGS["colours"].get(colour, colour))
+        except ImportError:
+            say(LANG, "copy_failed", slot=slot, file=c["file"], why=t(LANG, "need_pillow"))
+            failed += 1
+            continue
+        except OSError as e:
+            say(LANG, "copy_failed", slot=slot, file=c["file"], why=e)
+            failed += 1
+            continue
+        for old in same:
+            if old != name:
+                remove(dest, credits, slot, old)
+        usage, changed = usage_of(c), bool(chosen.get("crop") or colour)
+        # "candidate" and the settings let the board show this choice again as it is.
+        credits[name] = {"credit": credit_line(c, LANG, changed), "slot": slot,
+                         "candidate": c["file"] if source_slot == slot else "%s/%s" % (source_slot, c["file"]),
+                         "source": c.get("source", ""), "author": c.get("author", ""), "licence": c.get("licence", ""),
+                         "usage": usage, "page": c.get("page", ""), "concept": c.get("concept", ""), **chosen}
+        rows.append(row(name, slot, c))
+        placed.setdefault(slot, set()).add(name)
+        whole = whole or bool(chosen.get("whole"))
+        say(LANG, "kept", slot=slot, name=name, credit=credits[name]["credit"])
+        if usage in ("copyright", "non_commercial"):
+            say(LANG, "warn_copyright" if usage == "copyright" else "warn_nc")
+        notify_unsplash(c, name)
+
+    if complete and not failed:
+        for slot, names in placed.items():
+            if recs.get(slug(slot), {}).get("multiple"):
+                for old in [n for n, v in credits.items() if isinstance(v, dict) and v.get("slot") == slot and n not in names]:
+                    remove(dest, credits, slot, old)
+    if rows:
+        FORMAT.write_credits(dest, credits)
+        write_sources(dest, rows)
+        if whole:
+            say(LANG, "whole")
+    return len(rows), failed
+
+
+def record(dest, text=None, choices=(), header="", redo=False):
+    """Save a pasted summary, or a list of "SLOT=file". Returns the exit code."""
+    try:
+        said = parse(text if text is not None else header + "\n" + "\n".join(choices))
+        check_origin(dest, said)
+        kept, failed = keep(dest, said["choices"], replace=redo or text is not None, complete=text is not None)
+    except Refused as e:
+        print(e)
+        return 1
+    if kept:
+        say(LANG, "summary", n=kept, dest=dest)
+    else:
+        say(LANG, "nothing_kept")
+    if said["todo"]:
+        say(LANG, "todo")
+        for x in said["todo"]:
+            print("  " + x)
+    if failed:
+        say(LANG, "failed", n=failed)
+    return 1 if failed or not (said["choices"] or said["todo"]) else 0
 
 
 def main(argv=None):
@@ -137,90 +298,18 @@ def main(argv=None):
     ap.add_argument("--summary", help="file holding the summary copied from the board "
                                       "(default: <dest>/_candidates/summary.txt)")
     ap.add_argument("--choice", nargs="+", default=[], help='pairs "SLOT=file"')
-    ap.add_argument("--redo", action="store_true", help="replace an image already kept")
+    ap.add_argument("--redo", action="store_true", help="with --choice, replace an image already kept")
     ap.add_argument("--lang", choices=("fr", "en"))
     a = ap.parse_args(argv)
     if a.lang:
         LANG = a.lang
-
-    dest = Path(a.dest)
-    base = dest / "_candidates"
     if a.choice:
-        header, items = None, []
-        for pair in a.choice:
-            h, its = parse(pair)
-            items += its
-    else:
-        summary = Path(a.summary) if a.summary else base / "summary.txt"
-        if not summary.exists():
-            say(LANG, "no_recap", file=summary)
-            return 1
-        header, items = parse(summary.read_text(encoding="utf-8-sig"))
-    if header is not None and header != board_id(dest):
-        say(LANG, "header_mismatch", got=header, want=board_id(dest))
+        return record(a.dest, choices=a.choice, redo=a.redo)
+    summary = Path(a.summary) if a.summary else Path(a.dest) / FORMAT.folder / "summary.txt"
+    if not summary.exists():
+        say(LANG, "no_recap", file=summary)
         return 1
-
-    recs = records(base)
-    credits_file = dest / "credits.json"
-    credits = json.loads(credits_file.read_text(encoding="utf-8")) if credits_file.exists() else {}
-    lines, kept = [], 0
-    for slot, op, rest in items:
-        low = rest.lower()
-        if op == "?":
-            if low.startswith("more") or low.startswith("autre"):
-                say(LANG, "more", slot=slot)
-            else:
-                say(LANG, "idea", slot=slot, idea=re.sub(r"^idea\s*:\s*", "", rest, flags=re.I))
-            continue
-        if low in ("none", "sans image"):
-            say(LANG, "none", slot=slot)
-            continue
-        if low in ("later",):
-            say(LANG, "later", slot=slot)
-            continue
-        found = find(recs, slot, rest)
-        if not found:
-            continue
-        rec, c = found
-        name = "%s.%s" % (slug(slot).lower(), c["file"].rsplit(".", 1)[-1])
-        target = dest / name
-        # One image per slot: the check is on the slot, not on the file name, since a
-        # new choice may have another extension (slide-1.jpg, then slide-1.png).
-        previous = [n for n, v in credits.items() if isinstance(v, dict) and v.get("slot") == slot]
-        if (previous or target.exists()) and not a.redo:
-            say(LANG, "exists", slot=slot, name=(previous or [name])[0])
-            continue
-        for old in previous:
-            del credits[old]
-            if old != name and (dest / old).is_file():
-                (dest / old).unlink()  # a copy made by this script, replaced on request
-        shutil.copy2(base / rec["folder"] / c["file"], target)
-        usage = c.get("usage") or usage_of(c)
-        # "candidate" lets the board show this choice ticked the next time.
-        credits[name] = {"credit": credit_line(c, LANG), "slot": slot, "candidate": rest,
-                         "source": c.get("source", ""), "author": c.get("author", ""),
-                         "licence": c.get("licence", ""), "usage": usage,
-                         "page": c.get("page", ""), "concept": c.get("concept", "")}
-        lines.append(sources_line(name, slot, c))
-        kept += 1
-        say(LANG, "kept", slot=slot, name=name, credit=credits[name]["credit"])
-        if usage == "copyright":
-            say(LANG, "warn_copyright")
-        elif usage == "non_commercial":
-            say(LANG, "warn_nc")
-        notify_unsplash(c, name)
-
-    if not kept:
-        say(LANG, "nothing_kept")
-        return 0
-    credits_file.write_text(json.dumps(credits, ensure_ascii=False, indent=2), encoding="utf-8")
-    src = dest / "SOURCES.md"
-    text = src.read_text(encoding="utf-8") if src.exists() else t(LANG, "sources_title") + "\n\n"
-    if "|---|" not in text:
-        text = text.rstrip() + "\n\n" + t(LANG, "sources_head") + "\n"
-    src.write_text(text.rstrip() + "\n" + "\n".join(lines) + "\n", encoding="utf-8")
-    say(LANG, "summary", n=kept, dest=dest)
-    return 0
+    return record(a.dest, text=summary.read_text(encoding="utf-8-sig"))
 
 
 if __name__ == "__main__":

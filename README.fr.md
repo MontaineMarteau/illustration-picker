@@ -6,16 +6,22 @@ Un skill pour Claude Code et d'autres agents de code. Il cherche des illustratio
 
 ![La planche de choix](docs/board-fr.png)
 
-*Vignettes : Wikimedia Commons et Metropolitan Museum of Art, auteur et licence sous chaque carte.*
+*L'image sous la souris s'essaie dans la vraie slide ; un clic la choisit. Images : Metropolitan Museum of Art et Art Institute of Chicago, domaine public.*
 
 ## Fonctionnement
 
 1. **Vous demandez à votre agent** : « Trouve une illustration pour ma slide sur le biais du survivant. » L'agent écrit pour chaque emplacement une phrase sur ce que l'image doit montrer, et prévoit deux ou trois concepts.
-2. **L'agent cherche** dans Wikimedia Commons, Openverse (images Creative Commons de Flickr, iNaturalist et d'autres fonds), le Metropolitan Museum et l'Art Institute of Chicago, xkcd, Unsplash, et les pages web trouvées par sa propre recherche. Les logos, vignettes, bannières et doublons sont écartés.
-3. **Vous choisissez sur la planche.** Chaque candidat affiche sa source, son auteur, sa taille et une pastille d'usage : libre, crédit obligatoire, non commercial, droits à vérifier. L'agent signale ceux qu'il conseille et ne masque jamais les autres. Pour chaque emplacement, vous gardez une image, demandez une autre recherche, proposez une idée à chercher, ou décidez qu'il n'y aura pas d'image. Vous collez ensuite le récapitulatif dans la conversation.
-4. **L'agent enregistre votre choix** : chaque image est copiée sous `<dossier>/<emplacement>.<ext>`, avec sa ligne de crédit dans `credits.json` et une ligne dans `SOURCES.md`. Il vous signale chaque image dont la licence limite l'usage.
+2. **L'agent cherche** dans Wikimedia Commons, Openverse (images Creative Commons de Flickr, iNaturalist et d'autres fonds), le Metropolitan Museum et l'Art Institute of Chicago, xkcd, Unsplash, Pixabay, et les pages web trouvées par sa propre recherche. Les logos, vignettes, bannières et doublons sont écartés.
+3. **Vous choisissez sur la planche**, un emplacement à la fois. Passez sur une image pour l'essayer dans sa slide, cliquez pour la choisir. Vous pouvez la recadrer, la passer en noir et blanc ou la teinter, écarter celles dont vous ne voulez pas, en demander d'autres du même style, glisser une image vers un autre emplacement, ou dire qu'il n'y aura pas d'image. La licence de l'image affichée est écrite sous la slide : libre, crédit obligatoire, non commercial, droits à vérifier. L'agent marque d'une étoile celles qu'il conseille et ne masque jamais les autres. Vous collez ensuite le récapitulatif dans la conversation.
+4. **L'agent enregistre votre choix** : chaque image est copiée sous `<dossier>/<emplacement>.<ext>`, avec votre cadrage et votre couleur, sa ligne de crédit dans `credits.json` et une ligne dans `SOURCES.md`. Il vous signale chaque image dont la licence limite l'usage.
 
 La planche et les messages sont en français ou en anglais, selon la langue du navigateur et du système.
+
+### Voir l'image à sa place
+
+- **Une slide** : donnez votre `.pptx` à l'agent. Avec PowerPoint sous Windows, la planche montre vos vraies slides. Un emplacement nommé `slide-3` est la slide 3. Sans PowerPoint, l'image s'affiche seule.
+- **Une page web ou un article** : donnez à l'agent une capture de chaque endroit où l'image paraît (haut de l'article, liste des articles, carte de partage). Vous choisissez une fois et vous la voyez partout.
+- **Un jeu de logos ou de badges** : plusieurs images peuvent être gardées pour un même emplacement.
 
 ## Installation
 
@@ -50,14 +56,27 @@ Codex lance les commandes dans un bac à sable sans accès réseau par défaut, 
 
 ### Prérequis
 
-- **Python 3.10 ou plus récent**, sans autre paquet. Vérification : `python3 --version` (Mac, Linux) ou `py -3 --version` (Windows). Installation : [python.org](https://www.python.org/downloads/), ou `winget install Python.Python.3.12` sous Windows, ou `brew install python` sur Mac. Sur un Mac avec le Python de python.org, lancez une fois *Install Certificates.command*, dans le dossier Python des Applications.
-- **Facultatif, photos Unsplash** : une Access Key obtenue sur [unsplash.com/developers](https://unsplash.com/developers) (créer une application, copier l'Access Key), dans la variable d'environnement `UNSPLASH_ACCESS_KEY`. Toutes les autres sources fonctionnent sans clé.
+- **Python 3.10 ou plus récent**. La recherche, la planche et les crédits ne demandent aucun autre paquet. Vérification : `python3 --version` (Mac, Linux) ou `py -3 --version` (Windows). Installation : [python.org](https://www.python.org/downloads/), ou `winget install Python.Python.3.12` sous Windows, ou `brew install python` sur Mac. Sur un Mac avec le Python de python.org, lancez une fois *Install Certificates.command*, dans le dossier Python des Applications.
+- **Facultatif, recadrage et couleurs** : `pip install pillow`. Sans lui, la planche les masque.
+- **Facultatif, vos vraies slides** : PowerPoint sous Windows, et `pip install pillow python-pptx pywin32`. Une copie du deck est exportée ; le vôtre n'est jamais ouvert.
+- **Facultatif, photos Unsplash** : une Access Key obtenue sur [unsplash.com/developers](https://unsplash.com/developers) (créer une application, copier l'Access Key), dans la variable d'environnement `UNSPLASH_ACCESS_KEY`.
+- **Facultatif, dessins Pixabay** : la clé affichée sur [pixabay.com/api/docs](https://pixabay.com/api/docs/) une fois connecté, dans la variable d'environnement `PIXABAY_API_KEY`. Les images signalées comme générées par IA sont écartées. Toutes les autres sources fonctionnent sans clé.
+
+### Réglages
+
+Aucun n'est nécessaire. Pour ajouter vos couleurs, ou garder toujours la même langue, écrivez `~/.illustration-picker.json` :
+
+```json
+{"lang": "fr", "colours": {"charte": "#007F9E"}}
+```
+
+Les autres réglages sont listés en tête de `scripts/settings.py`.
 
 ## Licences des images
 
 | Pastille | Licences | Usage permis |
 |---|---|---|
-| libre | domaine public, CC0, licence Unsplash | tout usage, crédit apprécié |
+| libre | domaine public, CC0, licences Unsplash et Pixabay | tout usage, crédit apprécié |
 | crédit obligatoire | CC BY, CC BY-SA | tout usage, avec la ligne de crédit |
 | non commercial | CC BY-NC, xkcd | jamais dans un livrable vendu |
 | droits à vérifier | images prises sur des pages web | demander l'accord de l'ayant droit, ou s'en tenir aux exceptions prévues par la loi (enseignement, citation) |
@@ -66,7 +85,7 @@ Les images des pages web sont les plus utiles pour une notion qui a un gabarit o
 
 ## Ce qui sort de votre ordinateur
 
-Les mots de la recherche partent vers les sources utilisées, et les images en sont téléchargées : `commons.wikimedia.org`, `upload.wikimedia.org`, `api.openverse.org` et les hébergeurs d'images qu'il indique (comme `live.staticflickr.com`), `collectionapi.metmuseum.org`, `images.metmuseum.org`, `api.artic.edu`, `www.artic.edu`, `www.explainxkcd.com`, `xkcd.com`, `imgs.xkcd.com`, `api.unsplash.com`, `images.unsplash.com`, et les pages web données à la recherche. Rien d'autre : ni compte, ni statistiques. Le plugin n'a ni hook ni serveur ; il lance trois scripts Python quand l'agent les appelle.
+Les mots de la recherche partent vers les sources utilisées, et les images en sont téléchargées : `commons.wikimedia.org`, `upload.wikimedia.org`, `thumb.wikimedia.org`, `api.openverse.org` et les hébergeurs d'images qu'il indique (comme `live.staticflickr.com`), `collectionapi.metmuseum.org`, `images.metmuseum.org`, `api.artic.edu`, `www.artic.edu`, `www.explainxkcd.com`, `xkcd.com`, `imgs.xkcd.com`, `api.unsplash.com`, `images.unsplash.com`, `pixabay.com`, et les pages web données à la recherche. Rien d'autre : ni compte, ni statistiques. Le plugin n'a ni hook ni serveur ; il lance trois scripts Python quand l'agent les appelle.
 
 ## Fichiers produits
 
@@ -82,7 +101,7 @@ Les mots de la recherche partent vers les sources utilisées, et les images en s
 
 Version de décembre 2026, partagée en l'état. Les scripts dépendent d'API publiques qui changent : deux d'entre elles ont changé entre octobre et décembre 2026. Si une source ne répond plus, les autres continuent, et `python find_candidates.py --sources` indique les sources ouvertes.
 
-Tests : `python -m unittest discover -s tests`, et `NETWORK=1 python -m unittest discover -s tests` pour les appels réels.
+Tests : `python -m unittest discover -s tests`. Ceux de la page demandent `pip install playwright pillow python-pptx` et `playwright install chromium`, et sont sautés sans eux. `NETWORK=1` ajoute les vrais appels aux sources.
 
 ## Licence
 

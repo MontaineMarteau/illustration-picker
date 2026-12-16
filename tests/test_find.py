@@ -183,6 +183,40 @@ class Openverse(unittest.TestCase):
             self.assertEqual(fc.from_openverse("owl"), [])
 
 
+class Pixabay(unittest.TestCase):
+
+    @staticmethod
+    def hit(n, **more):
+        return dict({"largeImageURL": "https://pixabay.com/get/%d_1280.png" % n, "pageURL": "https://pixabay.com/p-%d/" % n,
+                     "tags": "owl, night", "user": "Jane"}, **more)
+
+    def search(self, hits, key="secret-key", **options):
+        seen, out = [], io.StringIO()
+
+        def fake(url, *a, **k):
+            seen.append(url)
+            return json.dumps({"hits": hits})
+        with mock.patch.dict("os.environ", {"PIXABAY_API_KEY": key}), mock.patch.object(fc, "fetch", fake), mock.patch("sys.stdout", out):
+            return fc.from_pixabay("owl", **options), seen, out.getvalue()
+
+    def test_without_a_key_no_call(self):
+        self.assertEqual(self.search([self.hit(1)], key="")[:2], ([], []))
+
+    def test_a_drawing_found_under_both_types_counts_once(self):
+        cands, seen, _ = self.search([self.hit(n, isAiGenerated=False) for n in range(5)], drawings=True, n=4)
+        self.assertEqual([("image_type=illustration" in u, "image_type=vector" in u) for u in seen], [(True, False), (False, True)])
+        self.assertEqual([c["page"] for c in cands], ["https://pixabay.com/p-%d/" % n for n in range(4)])
+        self.assertEqual(credit_line(cands[0], "fr"), "Illustration : Jane, Pixabay")
+        self.assertEqual(usage_of(cands[0]), "free")
+
+    def test_images_generated_by_ai_are_left_out(self):
+        cands, _, out = self.search([self.hit(1, isAiGenerated=True), self.hit(2, isAiGenerated=False)])
+        self.assertEqual(([c["page"] for c in cands], out), (["https://pixabay.com/p-2/"], ""))
+        _, _, out = self.search([self.hit(1)])
+        self.assertIn("pixabay", out.lower(), "when the API stops flagging them, it is said")
+        self.assertNotIn("secret-key", out)
+
+
 class Museums(unittest.TestCase):
 
     def test_met_searches_with_v1_1(self):
@@ -255,6 +289,35 @@ class Collection(unittest.TestCase):
             again = fc.collect([{"url": "https://b/other.png", "source": "commons", "title": ""}],
                                folder)
             self.assertEqual(again, [], "a duplicate of a stored candidate is not kept twice")
+
+    def test_a_light_drawing_is_kept_a_light_photo_is_not(self):
+        light = png(1280, 900)[:5000]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fc, "fetch", lambda u, **k: light + u.encode()), \
+                mock.patch("sys.stdout", io.StringIO()):
+            kept = fc.collect([{"url": k, "source": "pixabay", "kind": k} for k in ("photo", "drawing")], Path(tmp) / "slot")
+        self.assertEqual([c["kind"] for c in kept], ["drawing"])
+
+    def test_a_new_run_keeps_what_the_record_holds(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fc, "fetch", lambda u, **k: png(1600, 900)), \
+                mock.patch("sys.stdout", io.StringIO()):
+            f = Path(tmp) / "_candidates" / "s-1.json"
+            f.parent.mkdir()
+            f.write_text(json.dumps({"slot": "s-1", "what": "why", "discarded": [{"file": "09-page.png"}], "frame": {"x": 0},
+                                     "candidates": [{"file": "01-page.png"}]}), encoding="utf-8")
+            fc.gather(tmp, "s-1", [{"url": "u", "source": "met"}], concept="the lantern")
+            d = json.loads(f.read_text(encoding="utf-8"))
+        self.assertEqual((d["what"], d["frame"], len(d["discarded"]), len(d["candidates"])), ("why", {"x": 0}, 1, 2))
+        self.assertEqual(d["candidates"][1]["concept"], "the lantern")
+
+    def test_commons_overloaded_is_said(self):
+        busy = json.dumps({"error": {"info": "Search is currently too busy"}})
+        page = json.dumps({"query": {"pages": {"1": {"title": "File:Owl.jpg", "imageinfo": [{"url": "https://x/owl.jpg"}]}}}})
+        for answers, found in (([busy, busy], 0), ([busy, page], 1)):
+            out = io.StringIO()
+            with mock.patch.object(fc, "fetch", mock.Mock(side_effect=answers)), mock.patch.object(fc, "BUSY_WAIT", 0), \
+                    mock.patch("sys.stdout", out):
+                self.assertEqual(len(fc.from_commons("owl")), found)
+            self.assertEqual("too busy" in out.getvalue(), not found)
 
     def test_cli_rejects_a_slot_with_summary_characters(self):
         with mock.patch("sys.stdout", io.StringIO()):

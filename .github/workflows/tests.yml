@@ -22,6 +22,16 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -s tests -v
 
+  page:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install playwright pillow python-pptx && playwright install --with-deps chromium
+      - run: python -m unittest discover -s tests -v
+
   network:
     runs-on: ubuntu-latest
     continue-on-error: true   # a third-party API can be down without the code being wrong

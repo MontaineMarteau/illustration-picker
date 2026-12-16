@@ -35,6 +35,13 @@ class Network(unittest.TestCase):
             sources = {c["source"] for c in fc.from_museums("lantern", n=2)}
         self.assertEqual(sources, {"met", "aic"})
 
+    @unittest.skipUnless(os.environ.get("PIXABAY_API_KEY"), "no PIXABAY_API_KEY")
+    def test_pixabay_answers_and_flags_ai(self):
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out):
+            cands = fc.from_pixabay("owl", drawings=True, n=6)
+        self.assertEqual((len({c["page"] for c in cands}), out.getvalue()), (6, ""))
+
     def test_xkcd_answers(self):
         with self.quiet():
             cands = fc.from_xkcd("correlation", n=2)

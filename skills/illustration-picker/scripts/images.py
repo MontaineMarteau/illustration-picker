@@ -3,9 +3,13 @@
 
 Covers PNG, GIF, JPEG, WebP (lossy, lossless, extended) and SVG. Without a size, a
 candidate cannot be judged: a 200 px image carries nothing on a full-width slide.
+
+Thumbnails, crops and colours need Pillow; without it the board hides them.
 """
 import re
+import shutil
 import struct
+from pathlib import Path
 
 
 def image_info(data):
@@ -92,3 +96,109 @@ def _svg(data):
     if box:
         return int(float(box.group(1))), int(float(box.group(2)))
     return 0, 0
+
+
+# --- Files on disk --------------------------------------------------------------------
+
+def has_pillow():
+    try:
+        import PIL.Image  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def _turned(data):
+    """True when the EXIF orientation of a JPEG swaps width and height (a phone held upright)."""
+    i = data[:65536].find(b"Exif\x00\x00")
+    if data[:2] != b"\xff\xd8" or i < 0:
+        return False
+    tiff = data[i + 6:i + 6 + 65536]
+    order = {b"II": "<", b"MM": ">"}.get(tiff[:2])
+    try:
+        start = struct.unpack(order + "I", tiff[4:8])[0]
+        for k in range(struct.unpack(order + "H", tiff[start:start + 2])[0]):
+            entry = tiff[start + 2 + 12 * k:start + 14 + 12 * k]
+            if struct.unpack(order + "H", entry[:2])[0] == 0x0112:
+                return struct.unpack(order + "H", entry[8:10])[0] >= 5
+    except (struct.error, TypeError):
+        pass
+    return False
+
+
+def shown_size(path):
+    """(width, height) as the browser shows the file, (0, 0) when unknown."""
+    data = Path(path).read_bytes()
+    _, w, h = image_info(data)
+    return (h, w) if _turned(data) else (w, h)
+
+
+def _on_white(im):
+    """RGB copy; a transparent drawing is laid on white, as in the page."""
+    from PIL import Image
+    if im.mode in ("RGB", "L"):
+        return im.convert("RGB")
+    im = im.convert("RGBA")
+    ground = Image.new("RGB", im.size, "white")
+    ground.paste(im, mask=im.getchannel("A"))
+    return ground
+
+
+def thumbnail(path, target, side=520):
+    """A light copy for the wall of images: sixty originals at once make the page heavy.
+    Returns False when the file cannot be read (an SVG, a damaged file)."""
+    if Path(target).exists():
+        return True
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(path) as im:
+            im.draft("RGB", (side * 2, side * 2))
+            im = _on_white(ImageOps.exif_transpose(im))
+            im.thumbnail((side, side))
+            im.save(target, "JPEG", quality=84)
+        return True
+    except Exception:
+        return False
+
+
+def tint(im, colour):
+    """Black and white ("bw"), or three tones of a colour: the same calculation as tones() in
+    board.js, so that the image saved is the one that was seen."""
+    from PIL import Image
+    grey = im.convert("RGB").convert("L")
+    if colour == "bw":
+        return grey.convert("RGB")
+    bands = []
+    for i in (1, 3, 5):
+        v = int(colour[i:i + 2], 16) / 255
+        a, b, c = v * 0.15, v, v + (1 - v) * 0.88
+        bands.append(grey.point([round(255 * (a + (b - a) * x / 127.5 if x <= 127.5
+                                              else b + (c - b) * (x - 127.5) / 127.5)) for x in range(256)]))
+    return Image.merge("RGB", bands)
+
+
+def save_copy(source, target, crop=None, colour=None):
+    """Copy the candidate; it is rewritten only when a crop (left, top, width, height in %)
+    or a colour was chosen."""
+    source, target = Path(source), Path(target)
+    if not crop and not colour:
+        shutil.copy2(source, target)
+        return
+    from PIL import Image, ImageOps
+    with Image.open(source) as im:
+        profile = im.info.get("icc_profile")
+        im = ImageOps.exif_transpose(im)
+        if im.mode not in ("RGB", "L"):
+            im = _on_white(im)
+        if crop:
+            (left, top, w, h), (W, H) = crop, im.size
+            x0, y0 = round(left / 100 * W), round(top / 100 * H)
+            im = im.crop((x0, y0, min(W, max(x0 + 1, round((left + w) / 100 * W))),
+                          min(H, max(y0 + 1, round((top + h) / 100 * H)))))
+        if colour:
+            im, profile = tint(im, colour), None
+        extra = {"icc_profile": profile} if profile else {}
+        if target.suffix.lower() in (".jpg", ".jpeg"):
+            im.convert("RGB").save(target, "JPEG", quality=93, subsampling=0, **extra)
+        else:
+            im.save(target, **extra)
