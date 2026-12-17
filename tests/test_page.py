@@ -55,7 +55,7 @@ def make(root):
         (base / (slot + ".json")).write_text(json.dumps({
             "slot": slot, "what": "What the image shows", "recommended": ["03-unsplash.jpg"],
             "frame": {"x": .5, "y": .1, "w": .4, "h": .6}, "candidates": cands,
-            "discarded": [{"file": "50-page.jpg", "source": "page", "reason": "off topic"}]}), encoding="utf-8")
+            "discarded": [{"file": "50-page.jpg", "source": "page", "reason": "duplicate"}]}), encoding="utf-8")
     return dest
 
 

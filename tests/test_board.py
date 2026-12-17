@@ -33,7 +33,7 @@ def make_board(tmp, credits=None):
             {"file": "02-page.png", "source": "page", "licence": "copyright", "title": "Diagram",
              "width": 1200, "height": 800, "concept": "the plane", "note": "shows the missing planes"},
             {"file": "09-gone.png", "source": "page", "title": "no longer on disk"}],
-        "discarded": [{"file": "03-page.png", "source": "page", "reason": "too dark"}]}), encoding="utf-8")
+        "discarded": [{"file": "03-page.png", "source": "page", "reason": "Rights: no answer from the author"}]}), encoding="utf-8")
     (base / "cover.json").write_text(json.dumps({
         "slot": "cover", "candidates": [{"file": "01-met.jpg", "source": "met", "licence": "public domain (CC0)",
                                          "title": "Lantern", "width": 2000, "height": 3000}]}), encoding="utf-8")
@@ -64,9 +64,23 @@ class Board(unittest.TestCase):
         one = by_id["slide-1"]
         self.assertEqual([(c["f"], c["rec"], c["usage"]) for c in one["cands"]],
                          [("01-commons.jpg", False, "credit"), ("02-page.png", True, "copyright")])
-        self.assertEqual([(c["f"], c["reason"]) for c in one["discarded"]], [("03-page.png", "too dark")])
+        self.assertEqual([(c["f"], c["reason"]) for c in one["discarded"]], [("03-page.png", "Rights: no answer from the author")])
         self.assertEqual((one["cands"][0]["w"], one["cands"][0]["kind"], one["cands"][1]["kind"]), (1600, "photo", "drawing"))
         self.assertIsNone(one["frame"], "without a deck the image is shown alone")
+
+    def test_an_image_set_aside_by_taste_is_shown(self):
+        dest = self.dest()
+        f = dest / "_candidates" / "slide-1.json"
+        for reason in ("less fitting", "off topic", "refused", "", None, True):
+            d = json.loads(f.read_text(encoding="utf-8"))
+            d["discarded"][0]["reason"] = reason
+            f.write_text(json.dumps(d), encoding="utf-8")
+            one = self.build(dest)[4]["slide-1"]
+            self.assertEqual(([c["f"] for c in one["cands"] if c.get("last")], one["discarded"]), (["03-page.png"], []), reason)
+
+    def test_four_reasons_hide_an_image(self):
+        for reason in ("rights", "Duplicate of 02", "brand: a logo", "refused: \"no folded paper\"", "droits", "refusée : « pas de collage »"):
+            self.assertTrue(bb.HIDES.match(reason), reason)
 
     def test_text_from_the_web_cannot_close_the_script(self):
         page = self.build(self.dest())[3]

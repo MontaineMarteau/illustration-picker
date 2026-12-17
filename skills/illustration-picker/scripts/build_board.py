@@ -8,7 +8,10 @@ choices, to paste into the conversation.
 
 It reads the records written by find_candidates.py in <dest>/_candidates/:
   recommended  file names shown first with a star: the agent's opinion, not a filter;
-  discarded    candidates set aside beforehand, each with its "reason", folded at the bottom;
+  discarded    candidates set aside beforehand, folded at the bottom. Only four reasons hide an
+               image, and "reason" starts with one of them: rights, brand, duplicate, or
+               refused: "the words of the user". Set aside for any other reason, taste above
+               all, it is shown, after the others;
   kind         "photo" or "drawing" on a candidate, when the guess is wrong;
   title        name of the slot on the board;
   frame        {"x": .6, "y": .2, "w": .35, "h": .6, "slide": 3}, in fractions, when the deck
@@ -51,6 +54,11 @@ def link(path, base):
         return quote(path.relative_to(Path(base).resolve()).as_posix())
     except ValueError:
         return path.as_uri()
+
+
+# The user chooses among everything that was found. An agent that sets images aside by taste
+# chooses in their place: it has happened, with two images out of three.
+HIDES = re.compile(r"\s*((rights|brand|duplicate|droits|marque|doublon)\b|(refused|refusée)\s*:\s*\S)", re.I)
 
 
 def rank(c):
@@ -144,7 +152,7 @@ def check_js(page, base):
     return True
 
 
-def build(dest, title="", recommended_only=False, deck=None, content=None, fresh=False):
+def build(dest, title="", deck=None, content=None, fresh=False):
     """Write the board. Returns (file, number of slots, number of images), the file being None
     when there is nothing to show.
 
@@ -178,7 +186,7 @@ def build(dest, title="", recommended_only=False, deck=None, content=None, fresh
                     w=w or c.get("width") or 4, h=h or c.get("height") or 3, n=rank(c), kind=kind_of(c),
                     usage=usage_of(c), rec=c["file"] in recommended, reason=reason if isinstance(reason, str) else "")
 
-    slots, total = [], 0
+    slots, total, returned = [], 0, 0
     for f, d in records:
         head = d.get("recommended") or []
 
@@ -186,10 +194,11 @@ def build(dest, title="", recommended_only=False, deck=None, content=None, fresh
             with ThreadPoolExecutor() as pool:
                 return [x for x in pool.map(lambda c: candidate(f.stem, c, head), lot or []) if x]
         cands = read(d.get("candidates"))
-        if recommended_only and head:
-            cands = [c for c in cands if c["rec"]]
         names = {c["f"] for c in cands}
-        discarded = [c for c in read(d.get("discarded")) if c["f"] not in names]
+        aside = [c for c in read(d.get("discarded")) if c["f"] not in names]
+        discarded = [c for c in aside if HIDES.match(c["reason"])]
+        shown_anyway = [dict(c, last=True) for c in aside if not HIDES.match(c["reason"])]
+        cands, returned = cands + shown_anyway, returned + len(shown_anyway)
         if not cands and not discarded:
             continue
         total += len(cands)
@@ -224,6 +233,8 @@ def build(dest, title="", recommended_only=False, deck=None, content=None, fresh
         page = page.replace("{{%s}}" % key, value)
     out.write_text(page, encoding="utf-8")
     check_js(page, base)
+    if returned:
+        say(LANG, "shown_anyway", n=returned)
     return out, len(slots), total
 
 
@@ -234,8 +245,6 @@ def main(argv=None):
     ap.add_argument("--dest", required=True, help="folder given to find_candidates.py")
     ap.add_argument("--deck", default="", help="the .pptx to show the images in their slides (PowerPoint on Windows)")
     ap.add_argument("--title", default="", help="title of the board (default: folder name)")
-    ap.add_argument("--recommended-only", action="store_true",
-                    help="show only the recommended candidates, when there are too many")
     ap.add_argument("--fresh", action="store_true", help="ask everything again, whatever is already saved")
     ap.add_argument("--no-open", action="store_true", help="do not open the browser")
     ap.add_argument("--lang", choices=("fr", "en"))
@@ -243,7 +252,7 @@ def main(argv=None):
     if a.lang:
         LANG = a.lang
     deck = deck_slides.prepare(a.dest, a.deck, lang=LANG) if a.deck else None
-    out, slots, n = build(a.dest, a.title, a.recommended_only, deck, fresh=a.fresh)
+    out, slots, n = build(a.dest, a.title, deck, fresh=a.fresh)
     if not out:
         return 1
     say(LANG, "board_written", slots=slots, n=n, file=out)

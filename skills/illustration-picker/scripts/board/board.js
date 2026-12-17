@@ -335,7 +335,7 @@ function renderWall(id) {
   if (key === wall) return;
   const same = wall && JSON.parse(wall)[0] === id, top = same ? box.scrollTop : 0, frag = document.createDocumentFragment();
   wall = key;
-  const order = (a, b) => (b.rec - a.rec) || (s.multiple ? a.n - b.n : b.n - a.n);
+  const order = (a, b) => (b.rec - a.rec) || (!!a.last - !!b.last) || (s.multiple ? a.n - b.n : b.n - a.n);
   if (guest.length) frag.append(group(tr('from', {slot: nameOf(byId[g.slot])}), id, guest));
   frag.append(group(tr('latest'), id, shown.filter(fresh).sort(order), 'fresh'));
   const ideas = new Map();

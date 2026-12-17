@@ -5,7 +5,7 @@ description: Find and choose illustrations (photos, diagrams, cartoons, museum p
 
 # Illustration picker
 
-The user chooses, never the agent. You search wide, recommend, and record what they pick with its credit and licence. Talk to the user in their language.
+The user chooses, never the agent. You search wide, show everything you found, recommend, and record what they pick with its credit and licence. Talk to the user in their language.
 
 The scripts are in `scripts/` next to this file (in Claude Code: `${CLAUDE_SKILL_DIR}/scripts`). They need Python 3.10 or later; cropping needs Pillow (`pip install pillow`). Find the command: `python3 --version`, else `python --version`, else `py -3 --version` on Windows. If none answers, tell the user to install Python (python.org, `winget install Python.Python.3.12` on Windows, `brew install python` on a Mac) and stop there.
 
@@ -15,7 +15,7 @@ The scripts are in `scripts/` next to this file (in Claude Code: `${CLAUDE_SKILL
 
 For each slot (a slide, a section, a block of a page), write one sentence: what the image must teach or show. It is shown on the board. Search for a named slot, never for a style in general.
 
-Two needs, neither replaces the other: the illustration that explains (diagram, cartoon) and the photo that sets the eye on the idea (an object that embodies it, or an ordinary scene of people at work). Plan two or three concepts per slot: the right metaphor rarely comes first.
+Two needs, neither replaces the other: the illustration that explains (diagram, cartoon) and the photo that sets the eye on the idea (an object that embodies it, or an ordinary scene of people at work). Plan two to four concepts per slot, and 10 to 15 images for each: many ideas with two images each are no choice. Ask which visual direction they want when it is not settled.
 
 ## 2. Search
 
@@ -23,7 +23,7 @@ One run per concept, runs stack in the same slot:
 
 `python <scripts>/find_candidates.py --dest <dest> --slot <name> --what "<sentence>" --concept "<concept>" <sources>`
 
-- `--pages <url> ...`: if you have a web search tool, run it first, 4 to 6 pages that treat the notion (method sites, book summaries, blogs). The most productive source, and the only one for a notion with a gesture or a template (a canvas, a workshop format). These images are copyrighted.
+- `--pages <url> ...`: if you have a web search tool, run it first, 4 to 6 pages that treat the notion (method sites, book summaries, blogs). The most productive source, and the only one for a notion with a gesture or a template (a canvas, a workshop format). These images are copyrighted: search them for a commercial document too, the board says which ones need permission.
 - `--commons "<query>"`, `--openverse "<query>"`: diagrams, photos, animals caught in a posture or an emotion.
 - `--xkcd "<one or two words>"`: cartoonists who explain a notion are a full source, not a last resort.
 - `--museums "<query>"`: public domain, very high definition, nothing modern; one per document at most.
@@ -34,7 +34,7 @@ One run per concept, runs stack in the same slot:
 
 ## 3. Recommend, then show
 
-Look at every candidate yourself: the user cannot see what you read. In `<dest>/_candidates/<slot>.json`, list the files you recommend in `"recommended"` and add a short `"note"` to the candidates you judged (what the image teaches). Recommending is not filtering: the board shows everything. Give the slot a short `"title"` when its name says little.
+Look at every candidate yourself: the user cannot see what you read. In `<dest>/_candidates/<slot>.json`, list the files you recommend in `"recommended"` and add a short `"note"` to the candidates you judged (what the image teaches). Recommending is not filtering: every image you found goes on the board. Never remove one because it looks weaker, off topic or less fitting. Only four reasons set an image aside, in `"discarded"` with a `"reason"` that starts with one of these words: `rights` (the licence forbids this use), `brand` (a third party's logo is readable), `duplicate`, `refused: "..."` (the user refused this image or this style, in their own words). The board shows any other one again. A recognisable face is a note, not a reason. Give the slot a short `"title"` when its name says little.
 
 Show the image where it will be used, when you can:
 
