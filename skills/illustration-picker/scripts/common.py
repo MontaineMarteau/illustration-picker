@@ -189,8 +189,9 @@ MESSAGES = {
         "no_pillow": "  Recadrage et couleurs masqués : pip install pillow pour les avoir.",
         "two_boards": "ARRÊT : deux planches dans le même texte, {a} et {b}. Rien n'a été écrit.",
         "folder_mismatch": "ARRÊT : ce récapitulatif vient de « {got} », or --dest désigne « {want} ». Rien n'a été écrit.",
-        "shown_anyway": ("  {n} image(s) écartée(s) avant la planche y sont montrées quand même : seuls les motifs droits, "
-                         "marque, doublon et « refusée : ses mots » retirent une image, la personne choisit le reste."),
+        "shown_anyway": ("  {n} image(s) écartée(s) par préférence sont montrées quand même. Motifs qui retirent une "
+                         "image : inadaptée, hors sujet, qualité, droits, marque, doublon, refusée : « ses mots »."),
+        "too_few": "  {slot} : {n} image(s) montrée(s) pour {k} écartée(s), chercher à nouveau avant de montrer la planche",
         "bad_credits": "ARRÊT : credits.json illisible ou écrit par un autre outil ({why}). Rien n'a été écrit.",
         "unreadable": "  {slot:<16} ligne illisible, rien d'enregistré : {why}",
         "copy_failed": "  {slot:<16} {file} illisible, rien d'enregistré : {why}",
@@ -255,8 +256,9 @@ MESSAGES = {
         "no_pillow": "  Crop and colours hidden: pip install pillow to have them.",
         "two_boards": "STOP: two boards in the same text, {a} and {b}. Nothing was written.",
         "folder_mismatch": "STOP: this summary comes from \"{got}\", but --dest points to \"{want}\". Nothing was written.",
-        "shown_anyway": ("  {n} image(s) set aside before the board are shown all the same: only rights, brand, "
-                         "duplicate and \"refused: their words\" hide an image, the user chooses the rest."),
+        "shown_anyway": ("  {n} image(s) set aside by preference are shown all the same. Reasons that hide an image: "
+                         "unsuitable, off topic, quality, rights, brand, duplicate, refused: their words."),
+        "too_few": "  {slot}: {n} image(s) shown for {k} set aside, search again before showing the board",
         "bad_credits": "STOP: credits.json unreadable or written by another tool ({why}). Nothing was written.",
         "unreadable": "  {slot:<16} unreadable line, nothing saved: {why}",
         "copy_failed": "  {slot:<16} {file} unreadable, nothing saved: {why}",

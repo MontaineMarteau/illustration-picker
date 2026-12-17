@@ -305,7 +305,7 @@ def from_unsplash(query, n=12):
         say(LANG, "unsplash_no_key")
         return []
     req = urllib.request.Request(
-        "https://api.unsplash.com/search/photos?per_page=%d&query=%s"
+        "https://api.unsplash.com/search/photos?per_page=%d&content_filter=high&query=%s"
         % (n, urllib.parse.quote(query)),
         headers={"User-Agent": UA, "Authorization": "Client-ID " + key, "Accept-Version": "v1"})
     try:

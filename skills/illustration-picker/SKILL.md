@@ -13,9 +13,11 @@ The scripts are in `scripts/` next to this file (in Claude Code: `${CLAUDE_SKILL
 
 ## 1. Name what each image must do
 
+First read the visual identity the document already has: its colours, its photos, what the user kept or refused before. Every image must look at home in it; when all the images of a document share a treatment (black and white, two tones, one accent colour), show the candidates with that treatment.
+
 For each slot (a slide, a section, a block of a page), write one sentence: what the image must teach or show. It is shown on the board. Search for a named slot, never for a style in general.
 
-Two needs, neither replaces the other: the illustration that explains (diagram, cartoon) and the photo that sets the eye on the idea (an object that embodies it, or an ordinary scene of people at work). Plan two to four concepts per slot, and 10 to 15 images for each: many ideas with two images each are no choice. Ask which visual direction they want when it is not settled.
+Two needs, neither replaces the other: the illustration that explains (diagram, cartoon) and the photo that sets the eye on the idea (an object that embodies it, or an ordinary scene of people at work). Plan two to four concepts per slot, and 10 to 15 images for each: many ideas with two images each are no choice. Start from the words of the slide, not from a style. Ask for the visual direction only when nothing in the project says it.
 
 ## 2. Search
 
@@ -34,7 +36,7 @@ One run per concept, runs stack in the same slot:
 
 ## 3. Recommend, then show
 
-Look at every candidate yourself: the user cannot see what you read. In `<dest>/_candidates/<slot>.json`, list the files you recommend in `"recommended"` and add a short `"note"` to the candidates you judged (what the image teaches). Recommending is not filtering: every image you found goes on the board. Never remove one because it looks weaker, off topic or less fitting. Only four reasons set an image aside, in `"discarded"` with a `"reason"` that starts with one of these words: `rights` (the licence forbids this use), `brand` (a third party's logo is readable), `duplicate`, `refused: "..."` (the user refused this image or this style, in their own words). The board shows any other one again. A recognisable face is a note, not a reason. Give the slot a short `"title"` when its name says little.
+Look at every candidate yourself, on a contact sheet: a web page brings whatever it contains. In `<dest>/_candidates/<slot>.json`, list the files you recommend in `"recommended"` and add a short `"note"` to the candidates you judged (what the image teaches). What is shown must be worth choosing: set aside, in `"discarded"`, what nobody would put in this document, with a `"reason"` that starts with one of these words: `unsuitable` (nudity, violence, weapons, politics, anything embarrassing in front of a client), `off topic`, `quality` (blurred, too small, unreadable at its size), `rights` (the licence forbids this use), `brand` (a third party's logo is readable), `duplicate`, `refused: "..."` (the user refused this image or this style, in their own words). Recommending is not filtering: a valid image you like less stays on the board. Keep at least 12 images per slot, else search again. The board shows any other one again. A recognisable face is a note, not a reason. Give the slot a short `"title"` when its name says little.
 
 Show the image where it will be used, when you can:
 
@@ -42,7 +44,7 @@ Show the image where it will be used, when you can:
 - a web page: save a screenshot of each place where the image appears under `<dest>`, and write `"places": [{"title": "Top of the article", "image": "article.png", "frame": {...}}]`. It is one slot, never one per place;
 - a set of logos or badges: one file per item, `"multiple": true`, and the user keeps several.
 
-Then `python <scripts>/build_board.py --dest <dest>`. The board opens in the browser. Ask the user to click the image they want for each slot, then "Copy my choices", and to paste it here. Wait for it.
+Then `python <scripts>/build_board.py --dest <dest>`. Look at the whole board once before you announce it, the images and not only the page. It opens in the browser. Ask the user to click the image they want for each slot, then "Copy my choices", and to paste it here. Wait for it.
 
 ## 4. Record
 

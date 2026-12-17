@@ -71,15 +71,15 @@ class Board(unittest.TestCase):
     def test_an_image_set_aside_by_taste_is_shown(self):
         dest = self.dest()
         f = dest / "_candidates" / "slide-1.json"
-        for reason in ("less fitting", "off topic", "refused", "", None, True):
+        for reason in ("less fitting", "less interesting", "refused", "", None, True):
             d = json.loads(f.read_text(encoding="utf-8"))
             d["discarded"][0]["reason"] = reason
             f.write_text(json.dumps(d), encoding="utf-8")
             one = self.build(dest)[4]["slide-1"]
             self.assertEqual(([c["f"] for c in one["cands"] if c.get("last")], one["discarded"]), (["03-page.png"], []), reason)
 
-    def test_four_reasons_hide_an_image(self):
-        for reason in ("rights", "Duplicate of 02", "brand: a logo", "refused: \"no folded paper\"", "droits", "refusée : « pas de collage »"):
+    def test_the_reasons_that_hide_an_image(self):
+        for reason in ("unsuitable: nudity", "Off topic", "quality", "hors sujet", "inadaptée : arme", "rights", "Duplicate of 02", "brand: a logo", "refused: \"no folded paper\"", "droits", "refusée : « pas de collage »"):
             self.assertTrue(bb.HIDES.match(reason), reason)
 
     def test_text_from_the_web_cannot_close_the_script(self):

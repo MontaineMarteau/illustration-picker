@@ -8,10 +8,10 @@ choices, to paste into the conversation.
 
 It reads the records written by find_candidates.py in <dest>/_candidates/:
   recommended  file names shown first with a star: the agent's opinion, not a filter;
-  discarded    candidates set aside beforehand, folded at the bottom. Only four reasons hide an
-               image, and "reason" starts with one of them: rights, brand, duplicate, or
-               refused: "the words of the user". Set aside for any other reason, taste above
-               all, it is shown, after the others;
+  discarded    candidates set aside beforehand, folded at the bottom. "reason" starts with one of:
+               unsuitable (nudity, violence, politics...), off topic, quality, rights, brand,
+               duplicate, or refused: "the words of the user". Set aside for any other reason,
+               a preference above all, an image is shown, after the others;
   kind         "photo" or "drawing" on a candidate, when the guess is wrong;
   title        name of the slot on the board;
   frame        {"x": .6, "y": .2, "w": .35, "h": .6, "slide": 3}, in fractions, when the deck
@@ -58,7 +58,9 @@ def link(path, base):
 
 # The user chooses among everything that was found. An agent that sets images aside by taste
 # chooses in their place: it has happened, with two images out of three.
-HIDES = re.compile(r"\s*((rights|brand|duplicate|droits|marque|doublon)\b|(refused|refusée)\s*:\s*\S)", re.I)
+HIDES = re.compile(r"\s*((unsuitable|off[ -]topic|quality|rights|brand|duplicate|inadaptée?|hors[ -]sujet|qualité|droits|marque|doublon)\b"
+                   r"|(refused|refusée)\s*:\s*\S)", re.I)
+ENOUGH = 12  # with fewer images than this in a slot, after setting many aside, the search is to be done again
 
 
 def rank(c):
@@ -199,6 +201,8 @@ def build(dest, title="", deck=None, content=None, fresh=False):
         discarded = [c for c in aside if HIDES.match(c["reason"])]
         shown_anyway = [dict(c, last=True) for c in aside if not HIDES.match(c["reason"])]
         cands, returned = cands + shown_anyway, returned + len(shown_anyway)
+        if len(cands) < ENOUGH and len(discarded) > len(cands):
+            say(LANG, "too_few", slot=d["slot"], n=len(cands), k=len(discarded))
         if not cands and not discarded:
             continue
         total += len(cands)
