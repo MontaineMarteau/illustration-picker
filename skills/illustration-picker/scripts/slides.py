@@ -233,7 +233,8 @@ def export(deck: Path, target: Path, exporter: Exporter) -> int:
         raw.mkdir()
         safe_copy(deck, copy)
         exporter(copy, raw)
-        pngs = sorted(raw.glob("*.png"), key=lambda p: int(re.sub(r"\D", "", p.stem) or 0))
+        # PowerPoint writes Slide1.PNG; glob is case-sensitive on Linux and macOS.
+        pngs = sorted((p for p in raw.iterdir() if p.suffix.lower() == ".png"), key=lambda p: int(re.sub(r"\D", "", p.stem) or 0))
         if not pngs:
             raise DeckRefused("no_slide")
         for i, p in enumerate(pngs, 1):

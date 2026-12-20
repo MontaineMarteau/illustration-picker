@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org): the first number changes when something you used no longer works the same way.
 
+## Unreleased
+
+- On Linux and macOS, slides exported as `Slide1.PNG` by an exporter passed to `slides.prepare` are found: the extension is read whatever its case.
+
 ## 2.0.0 — December 2026
 
 The choice board is new. Records written by 1.0.0 still open; summaries copied from a 1.0.0 board are still read.
