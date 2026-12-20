@@ -25,6 +25,12 @@ Security, after an audit:
 - PowerPoint opens the copy of a deck with macros disabled, only a `.pptx` without macros whatever its name, and with its linked pictures, videos and objects pointing to nothing: opening it fetches nothing from a web address or a network share.
 - No program is started from the project folder (the board's JavaScript is checked by the tests instead).
 
+Clean-up before the release:
+- The scripts are split by subject (files, settings, messages, rules, licences, network, sources, summary), with no state changed nor file read when a module is imported, the types of every function written, and `ruff` in the CI.
+- A record that cannot be read, a slot skipped, the downloads that failed and the objects a museum did not return are said instead of disappearing; every reason is said in French and in English.
+- Settings files add up: `~/.illustration-picker.json`, then the file of `ILLUSTRATION_PICKER_SETTINGS` over it. New settings `options` and `generic_folders`, for a program that wraps the scripts; `"text"` cannot make two words of the summary the same.
+- `build_board.py --fresh` is now `--anew`, and `"fresh"` in `"format"` is `"anew"`. The Python API is listed in the README.
+
 Changed behaviour: a pasted summary replaces the image already kept for a slot (it only writes what changed on the board). With `--choice`, `--redo` is still needed.
 
 ## 1.0.0 — 11 December 2026

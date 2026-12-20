@@ -80,13 +80,13 @@ On a Mac or Linux, `chmod 600 ~/.illustration-picker.json` keeps the file to you
 
 ### Settings
 
-None is needed. To add your own colours, or always use the same language, write `~/.illustration-picker.json`:
+None is needed. To use your own colours, or always the same language, write `~/.illustration-picker.json`:
 
 ```json
 {"lang": "en", "colours": {"brand": "#007F9E"}}
 ```
 
-The other settings are listed at the top of `scripts/settings.py`.
+Your colours replace the four offered by default. The file named by the variable `ILLUSTRATION_PICKER_SETTINGS` is read over it: a project can have its own settings, and keep your keys. The other settings are listed at the top of `scripts/settings.py`; a file that cannot be used stops the scripts and says why.
 
 ### Proxy
 
@@ -121,7 +121,20 @@ The search words go to the sources you use, and the images are downloaded from t
 
 Version 2.0.0, December 2026, shared as it is. The scripts depend on public APIs that change: two of them changed between October and December 2026. If a source stops answering, the others go on, and `python find_candidates.py --sources` says which sources are open.
 
-Tests: `python -m unittest discover -s tests`. The tests of the page need `pip install playwright pillow python-pptx` and `playwright install chromium`, and are skipped without them. `NETWORK=1` adds the real calls to the sources.
+## Use from Python
+
+A program that wraps the scripts (its own commands, its own names on disk) calls them as a library. These names are supported and follow the version number:
+
+- `settings.configure(files, **values)`: the settings of the process; `"format"` gives other names on disk, `"options"` other names to the options quoted in the messages, `"text"` other words on the board, `"generic_folders"` more folder names that do not name a board.
+- `sources.SOURCES`, `sources.from_pages()`, `from_commons()`, `from_museums()`, `from_openverse()`, `from_xkcd()`, `from_unsplash()`, `from_pixabay()`, `sources.sources_status()`: the searches.
+- `find_candidates.gather(dest, slot, candidates, what, concept, keep)`: download and record.
+- `build_board.build(dest, title, deck=, content=, anew=)`, `slides.prepare(dest, deck, notes, redo, exporter)`: the board, with slides exported by PowerPoint or by your own `exporter(copy, folder)`.
+- `summary.parse(text)`, `keep_choices.record_summary(dest, text)`, `keep_choices.record_choices(dest, pairs, header, redo)`, `keep_choices.notify_unsplash(candidate, name)`: the record.
+- `net.fetch()`, `net.fetch_with_headers()`: a download with the checks of the tool, for a source of your own.
+
+## Contributing
+
+`python -m unittest discover -s tests` runs the tests; the page needs `pip install playwright "pillow>=10.3" python-pptx` and `playwright install chromium`, and is skipped without them; `NETWORK=1` adds the real calls to the sources. `ruff check .` and `ruff format --check .` (ruff 0.17.8, settings in `pyproject.toml`) must pass: the CI runs both, the tests on Windows, macOS and Linux with Python 3.10 and 3.13, and the page in Chromium.
 
 ## Licence
 

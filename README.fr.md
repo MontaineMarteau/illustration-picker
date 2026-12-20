@@ -80,13 +80,13 @@ Sur Mac ou Linux, `chmod 600 ~/.illustration-picker.json` réserve le fichier à
 
 ### Réglages
 
-Aucun n'est nécessaire. Pour ajouter vos couleurs, ou garder toujours la même langue, écrivez `~/.illustration-picker.json` :
+Aucun n'est nécessaire. Pour utiliser vos couleurs, ou garder toujours la même langue, écrivez `~/.illustration-picker.json` :
 
 ```json
 {"lang": "fr", "colours": {"charte": "#007F9E"}}
 ```
 
-Les autres réglages sont listés en tête de `scripts/settings.py`.
+Vos couleurs remplacent les quatre proposées par défaut. Le fichier nommé par la variable `ILLUSTRATION_PICKER_SETTINGS` est lu par-dessus : un projet peut avoir ses propres réglages, et garder vos clés. Les autres réglages sont listés en tête de `scripts/settings.py` ; un fichier inutilisable arrête les scripts en disant pourquoi.
 
 ### Proxy
 
@@ -121,7 +121,20 @@ Les mots de la recherche partent vers les sources utilisées, et les images en s
 
 Version 2.0.0, décembre 2026, partagée en l'état. Les scripts dépendent d'API publiques qui changent : deux d'entre elles ont changé entre octobre et décembre 2026. Si une source ne répond plus, les autres continuent, et `python find_candidates.py --sources` indique les sources ouvertes.
 
-Tests : `python -m unittest discover -s tests`. Ceux de la page demandent `pip install playwright pillow python-pptx` et `playwright install chromium`, et sont sautés sans eux. `NETWORK=1` ajoute les vrais appels aux sources.
+## Utiliser depuis Python
+
+Un programme qui enveloppe les scripts (ses propres commandes, ses propres noms sur le disque) les appelle comme une bibliothèque. Ces noms sont maintenus et suivent le numéro de version :
+
+- `settings.configure(files, **values)` : les réglages du processus ; `"format"` donne d'autres noms sur le disque, `"options"` d'autres noms aux options citées dans les messages, `"text"` d'autres mots sur la planche, `"generic_folders"` d'autres noms de dossiers qui ne nomment pas une planche.
+- `sources.SOURCES`, `sources.from_pages()`, `from_commons()`, `from_museums()`, `from_openverse()`, `from_xkcd()`, `from_unsplash()`, `from_pixabay()`, `sources.sources_status()` : les recherches.
+- `find_candidates.gather(dest, slot, candidates, what, concept, keep)` : télécharger et enregistrer.
+- `build_board.build(dest, title, deck=, content=, anew=)`, `slides.prepare(dest, deck, notes, redo, exporter)` : la planche, avec des slides exportées par PowerPoint ou par votre propre `exporter(copy, folder)`.
+- `summary.parse(text)`, `keep_choices.record_summary(dest, text)`, `keep_choices.record_choices(dest, pairs, header, redo)`, `keep_choices.notify_unsplash(candidate, name)` : l'enregistrement.
+- `net.fetch()`, `net.fetch_with_headers()` : un téléchargement avec les contrôles de l'outil, pour une source à vous.
+
+## Contribuer
+
+`python -m unittest discover -s tests` lance les tests ; la page demande `pip install playwright "pillow>=10.3" python-pptx` et `playwright install chromium`, et elle est sautée sans eux ; `NETWORK=1` ajoute les vrais appels aux sources. `ruff check .` et `ruff format --check .` (ruff 0.17.8, réglages dans `pyproject.toml`) doivent passer : la CI lance les deux, les tests sous Windows, macOS et Linux avec Python 3.10 et 3.13, et la page dans Chromium.
 
 ## Licence
 
