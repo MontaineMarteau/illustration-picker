@@ -44,12 +44,26 @@ class Loading(Case):
         broken.write_text("{", encoding="utf-8")
         with self.assertRaises(settings.SettingsError) as caught:
             settings.load([broken])
-        self.assertEqual(caught.exception.path, broken)
+        self.assertEqual(caught.exception.where, broken)
 
     def test_values_are_checked(self):
-        for bad in ({"colours": {"brand": "teal"}}, {"lang": "de"}, {"cover_slots": "("}, {"trust_proxy": "yes"}, {"text": []}):
+        for bad in (
+            {"colours": {"brand": "teal"}},
+            {"lang": "de"},
+            {"cover_slots": "("},
+            {"trust_proxy": "yes"},
+            {"text": []},
+            {"options": {"--dest": 5}},
+            {"text": {"r_none": 7}},
+        ):
             with self.assertRaises(settings.SettingsError, msg=bad):
                 settings.load([self.write("bad.json", bad)])
+
+    def test_an_error_names_the_file_that_brought_it(self):
+        home, project = self.write("home.json", {"lang": "de"}), self.write("project.json", {"show_usage": False})
+        with self.assertRaises(settings.SettingsError) as caught:
+            settings.load([home, project])
+        self.assertEqual(caught.exception.where, home)
 
     def test_the_variable_then_the_keys_of_the_settings(self):
         self.configure(keys={"unsplash": " from-file "})

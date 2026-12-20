@@ -165,6 +165,21 @@ class Board(Case):
         with quiet():
             self.assertEqual(bb.build(self.root)[0], None)
 
+    def test_a_damaged_image_does_not_stop_the_board(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow is not installed")
+        import io
+
+        dest = make_board(self.root)
+        out = io.BytesIO()
+        Image.new("RGB", (900, 600), "teal").save(out, "PNG")
+        data = out.getvalue()
+        (dest / "_candidates" / "cover" / "01-met.jpg").write_bytes(data[:60] + b"XXXX" + data[64:])
+        cover = self.build(dest)[4]["cover"]
+        self.assertEqual(cover["cands"][0]["mini"], cover["cands"][0]["src"], "the original is shown instead")
+
     def test_a_broken_record_and_a_hidden_slot_name_are_said(self):
         dest = make_board(self.root)
         (dest / "_candidates" / "slide-9.json").write_text("{", encoding="utf-8")

@@ -39,7 +39,6 @@ def parse(text: str) -> Summary:
     """The summary, line by line. A sentence added after it, by hand or by voice, is not a line
     of the board: it goes to the to-do list."""
     out = Summary()
-    decisions = words("r_none") | words("r_later")
     board = re.compile(r"#\s*(?:%s)\s+(\S+)" % _any("r_board"), re.I)
     folder = re.compile(r"#\s*(?:%s)\s+(.+?)\s+·" % _any("r_folder"), re.I)
     for line in (x.strip() for x in text.splitlines()):
@@ -52,7 +51,7 @@ def parse(text: str) -> Summary:
             out.board = b.group(1)
         elif f:
             out.folder = f.group(1)
-        elif pair and pair.group(2).lower() not in decisions and IMAGE.match(pair.group(2)):
+        elif pair and IMAGE.match(pair.group(2)):
             # A set of logos keeps several images: "Logos = 06-l6.png, 11-l11.png".
             out.choices += [(pair.group(1), x) for x in re.split(r"(?<=\w), (?=\S+\.\w+(?:$|,))", pair.group(2))]
         else:
@@ -64,10 +63,12 @@ def read_choice(value: str) -> tuple[str, dict]:
     """ "02-a.jpg · crop 21.8 0 56.4 100 · tint blue" -> (file, {"crop", "whole", "tint"}).
     ValueError, said in the language of the messages, for a part that cannot be read."""
     file, *more = [x.strip() for x in value.split(" · ")]
-    crop, tint = re.compile(r"(?:%s)((?:\s+\d+(?:[.,]\d+)?){4})" % _any("r_crop")), re.compile(r"(?:%s)\s+(\S+)" % _any("r_tint"))
+    # The words in any case, the name of a colour as it is.
+    crop = re.compile(r"(?:%s)((?:\s+\d+(?:[.,]\d+)?){4})" % _any("r_crop"), re.I)
+    tint = re.compile(r"(?:%s)\s+(\S+)" % _any("r_tint"), re.I)
     out: dict = {}
     for x in more:
-        c, k = crop.fullmatch(x.lower()), tint.fullmatch(x)
+        c, k = crop.fullmatch(x), tint.fullmatch(x)
         if c:
             out["crop"] = crop_ok(v.replace(",", ".") for v in c.group(1).split())
             if not out["crop"]:

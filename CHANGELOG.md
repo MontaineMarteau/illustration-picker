@@ -30,6 +30,7 @@ Clean-up before the release:
 - A record that cannot be read, a slot skipped, the downloads that failed and the objects a museum did not return are said instead of disappearing; every reason is said in French and in English.
 - Settings files add up: `~/.illustration-picker.json`, then the file of `ILLUSTRATION_PICKER_SETTINGS` over it. New settings `options` and `generic_folders`, for a program that wraps the scripts; `"text"` cannot make two words of the summary the same.
 - `build_board.py --fresh` is now `--anew`, and `"fresh"` in `"format"` is `"anew"`. The Python API is listed in the README.
+- The folders that do not name a board are `assets`, `images`, `media`, `visuals`, `visuels`, `photos`, `illustrations`, `slides` and `deck`; `travail` and numbered `deck` folders (`06-deck`) are no longer among them: add yours with `generic_folders`.
 
 Changed behaviour: a pasted summary replaces the image already kept for a slot (it only writes what changed on the board). With `--choice`, `--redo` is still needed.
 

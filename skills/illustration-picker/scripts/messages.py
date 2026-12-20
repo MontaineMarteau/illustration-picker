@@ -105,7 +105,9 @@ MESSAGES = {
             "  Pillow {need} ou plus récent est nécessaire pour les vignettes, le recadrage et les couleurs : "
             "pip install -U pillow"
         ),
-        "bad_settings": "ARRÊT : réglages inutilisables dans {file} ({why}).",
+        "bad_settings": "ARRÊT : réglages inutilisables ({why}).",
+        "bad_record": "ARRÊT : la fiche de cet emplacement n'est pas une fiche de l'outil ({why}). Rien n'a été écrit.",
+        "why_damaged": "image abîmée",
         "not_removed": "  {slot:<16} {name} gardée : la corbeille a refusé ({why})",
         "why_outside": "hors du dossier ou à travers un lien",
         "why_not_plain": "pas un fichier ordinaire",
@@ -214,7 +216,9 @@ MESSAGES = {
         "downloads_failed": "  {n} download(s) failed: {why}",
         "skipped_objects": "  {source}: {n} unreadable object(s), skipped",
         "old_pillow": "  Pillow {need} or later is needed for thumbnails, crops and colours: pip install -U pillow",
-        "bad_settings": "STOP: settings that cannot be used in {file} ({why}).",
+        "bad_settings": "STOP: settings that cannot be used ({why}).",
+        "bad_record": "STOP: the record of the slot is not one of this tool ({why}). Nothing was written.",
+        "why_damaged": "damaged image",
         "not_removed": "  {slot:<16} {name} kept: the bin refused it ({why})",
         "why_outside": "outside the folder or through a link",
         "why_not_plain": "not a plain file",
@@ -530,11 +534,13 @@ def board_texts() -> dict[str, dict[str, str]]:
     s = settings.get()
     unknown = sorted(set(s["text"]) - set(BOARD_TEXT["en"]))
     if unknown:
-        raise settings.SettingsError("text", "unknown keys: %s" % ", ".join(unknown))
+        raise settings.SettingsError("text: unknown keys: %s" % ", ".join(unknown))
     out = {}
     for code, words in BOARD_TEXT.items():
         out[code] = dict(words, **(s["text"] if code == (s["lang"] or code) else {}))
-        said = [out[code][k].strip().lower() for k in SUMMARY_WORDS]
-        if any(not w or "\n" in w for w in said) or len(set(said)) != len(said):
-            raise settings.SettingsError("text", "the words r_* of the summary must be distinct, on one line")
+    # The summary is read in both languages at once: a word may not mean two things in either.
+    said = {k: {out[code][k].strip().lower() for code in out} for k in SUMMARY_WORDS}
+    every = [w for ws in said.values() for w in ws]
+    if any(not w or "\n" in w for w in every) or len(set(every)) != len(every):
+        raise settings.SettingsError("text: the words r_* of the summary must be distinct, on one line, in both languages")
     return out

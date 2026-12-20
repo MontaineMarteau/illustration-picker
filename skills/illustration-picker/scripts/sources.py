@@ -22,6 +22,7 @@ from net import fetch, fetch_text, fetch_with_headers, hint_once
 MIN_WIDTH = 500  # px; a smaller image carries nothing on a 16:9 slide 1800 px wide
 BUSY_WAIT = 3  # seconds before asking Commons again
 PAGE_LEADS = 240  # image addresses looked at in one web page at most
+TITLE = 120  # characters of a page title kept
 # What is almost never an illustration.
 NOISE = re.compile(
     r"logo|icon|avatar|sprite|badge|favicon|pixel|spacer|banner|"
@@ -97,8 +98,8 @@ class Page(HTMLParser):
             self._figure = None
 
     def handle_data(self, data: str) -> None:
-        if self._in_title:
-            self.title += data
+        if self._in_title and len(self.title) < TITLE:  # a title left open must not grow with the page
+            self.title += data[:TITLE]
         if self._text is not None:
             self._text.append(data)
 
@@ -133,7 +134,7 @@ def from_pages(urls: list[str]) -> list[dict]:
             hint_once(e)
             say("page_skipped", err=reason(e), url=page[:70])
             continue
-        title, seen = re.sub(r"\s+", " ", p.title).strip()[:120], set()
+        title, seen = re.sub(r"\s+", " ", p.title).strip()[:TITLE], set()
         for s in p.images[:PAGE_LEADS]:
             if s.startswith("data:"):
                 continue
@@ -458,6 +459,7 @@ class Source:
     flag: str  # the option of find_candidates.py
     find: Callable[..., list[dict]]  # query (or list of pages) -> leads
     text: str  # its line in --sources, a key of messages.MESSAGES
+    help: str  # its line in --help
     is_open: Callable[[], bool] = lambda: True
     listed: bool = True  # a variant of a source shares its line
 
@@ -468,14 +470,21 @@ class Source:
 
 # In the order of the search: collect() then takes one image of each source in turn.
 SOURCES = (
-    Source("--pages", from_pages, "src_pages"),
-    Source("--commons", from_commons, "src_commons"),
-    Source("--xkcd", from_xkcd, "src_xkcd"),
-    Source("--museums", from_museums, "src_museums"),
-    Source("--unsplash", from_unsplash, "src_unsplash", lambda: bool(unsplash_key())),
-    Source("--pixabay", from_pixabay, "src_pixabay", lambda: bool(pixabay_key())),
-    Source("--pixabay-drawings", from_pixabay_drawings, "src_pixabay", lambda: bool(pixabay_key()), listed=False),
-    Source("--openverse", from_openverse, "src_openverse"),
+    Source("--pages", from_pages, "src_pages", "web pages to search for images"),
+    Source("--commons", from_commons, "src_commons", "a query for Wikimedia Commons"),
+    Source("--xkcd", from_xkcd, "src_xkcd", "one or two words for xkcd"),
+    Source("--museums", from_museums, "src_museums", "a query for the Met and the Art Institute of Chicago"),
+    Source("--unsplash", from_unsplash, "src_unsplash", "a query for Unsplash photos (your key)", lambda: bool(unsplash_key())),
+    Source("--pixabay", from_pixabay, "src_pixabay", "a query for Pixabay photos (your key)", lambda: bool(pixabay_key())),
+    Source(
+        "--pixabay-drawings",
+        from_pixabay_drawings,
+        "src_pixabay",
+        "a query for Pixabay illustrations and vector drawings",
+        lambda: bool(pixabay_key()),
+        listed=False,
+    ),
+    Source("--openverse", from_openverse, "src_openverse", "a query for Openverse, Creative Commons images"),
 )
 
 

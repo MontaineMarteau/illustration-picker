@@ -9,13 +9,13 @@ import re
 import unicodedata
 
 import settings
+from settings import COLOUR
 
 # The formats of images on the web, and the only ones kept. Pillow reads many more (EPS through
 # Ghostscript, WMF, PSD, TIFF...), and a file in a project can be any of them under a .jpg name.
 RASTER = ("png", "jpg", "gif", "webp")
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp")
 MAX_PIXELS = 40_000_000  # a small file can decode into gigabytes
-COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 
 
 def clean(text: object, limit: int = 200) -> str:
@@ -32,11 +32,6 @@ def markdown_text(text: object) -> str:
     address or a mail that GitHub would turn into a link by itself."""
     text = re.sub(r"([\\`*_\[\]<>!|])", r"\\\1", clean(text))
     return re.sub(r"(?i)(www)\.", r"\1\\.", text.replace("://", "\\://").replace("@", "\\@"))
-
-
-def slug(name: str) -> str:
-    """File-safe form of a slot name."""
-    return re.sub(r"[^A-Za-z0-9._-]", "-", name.strip())
 
 
 def slot_ok(name: object) -> bool:

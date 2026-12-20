@@ -11,6 +11,8 @@ from __future__ import annotations
 import io
 import re
 import struct
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -23,9 +25,22 @@ MIN_PILLOW = (10, 3)  # older versions decode some images with known flaws
 
 
 class ImageRefused(ValueError):
-    """A file kept as an image that is not one of the formats of the web."""
+    """A file kept as an image that is not one: code not_image (another format) or damaged."""
 
-    code = "not_image"
+    def __init__(self, name: str, code: str = "not_image") -> None:
+        super().__init__("%s: %s" % (code, name))
+        self.code = code
+
+
+@contextmanager
+def _decoding(name: str) -> Iterator[None]:
+    """Pillow says a damaged file in many ways (SyntaxError, EOFError, struct.error...): here, one."""
+    try:
+        yield
+    except ImportError:
+        raise
+    except Exception as e:  # the bytes are in memory: any error of the decoder means a damaged image
+        raise ImageRefused(name, "damaged") from e
 
 
 def image_info(data: bytes) -> tuple[str | None, int, int]:
@@ -171,21 +186,18 @@ def thumbnail(data: bytes, target: Path, root: Path, side: int = 520) -> bool:
     if Path(target).exists():
         return True
     try:
-        Image = pil()
-    except ImportError:
-        return False
-    from PIL import ImageOps
+        pil()
+        from PIL import ImageOps
 
-    try:
-        with pil_open(io.BytesIO(data)) as im:
+        with _decoding(Path(target).name), pil_open(io.BytesIO(data)) as im:
             im.draft("RGB", (side * 2, side * 2))
             im = _on_white(ImageOps.exif_transpose(im))
             im.thumbnail((side, side))
             out = io.BytesIO()
             im.save(out, "JPEG", quality=84)
-    except (OSError, ValueError, Image.DecompressionBombError):
+        write_file(target, out.getvalue(), root)
+    except (ImportError, OSError, ImageRefused):  # the page shows the original instead
         return False
-    write_file(target, out.getvalue(), root)
     return True
 
 
@@ -212,8 +224,8 @@ def tint(im: Any, colour: str) -> Any:
 def save_copy(source: Path, target: Path, root: Path, crop: list[float] | None = None, colour: str | None = None) -> None:
     """Copy the candidate, its bytes only; it is rewritten only when a crop (left, top, width,
     height in %) or a colour ("bw" or #rrggbb) was chosen. Raises OSError for a file that cannot
-    be read or written, ImageRefused for a file that is not a web image, ImportError when a crop
-    or a colour needs Pillow."""
+    be read or written, ImageRefused for a file that is not a web image or is damaged, ImportError
+    when a crop or a colour needs Pillow."""
     source, target = Path(source), Path(target)
     data = read_file(source, root)
     if image_info(data)[0] not in RASTER:
@@ -224,7 +236,7 @@ def save_copy(source: Path, target: Path, root: Path, crop: list[float] | None =
     from PIL import ImageOps
 
     out = io.BytesIO()
-    with pil_open(io.BytesIO(data)) as im:
+    with _decoding(source.name), pil_open(io.BytesIO(data)) as im:
         profile = im.info.get("icc_profile")
         im = ImageOps.exif_transpose(im)
         if im.mode not in ("RGB", "L"):

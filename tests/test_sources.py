@@ -86,6 +86,17 @@ class Pages(Case):
         sources.read_page("<figure>" * 50000)
         self.assertLess(time.monotonic() - start, 10)
 
+    def test_a_title_left_open_does_not_grow_with_the_page(self):
+        """Python releases before the 2025 fix of HTMLParser read the tags inside a <title>."""
+        from html.parser import HTMLParser
+
+        old = {"RCDATA_CONTENT_ELEMENTS": ()} if hasattr(HTMLParser, "RCDATA_CONTENT_ELEMENTS") else {}
+        with mock.patch.multiple(HTMLParser, **old) if old else mock.patch.dict({}):
+            start = time.monotonic()
+            p = sources.read_page("<title>" + "a<i>" * 200000)
+        self.assertLess(time.monotonic() - start, 10)
+        self.assertLessEqual(len(p.title), sources.TITLE)
+
     def test_a_page_that_cannot_be_read_is_said_and_skipped(self):
         with mock.patch.object(sources, "fetch_text", side_effect=OSError("down")), quiet() as out:
             self.assertEqual(sources.from_pages(["https://example.org/a"]), [])

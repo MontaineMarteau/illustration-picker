@@ -207,8 +207,12 @@ class Unsafe(Case):
 
     def test_a_record_cannot_get_a_file_copied_from_elsewhere(self):
         (self.root / "secret.png").write_bytes(png(900, 600))
-        dest = project(self.root, file="../../secret.png")
-        self.keep(dest, "slide-1 = ../../secret.png\n")
+        dest = project(self.root, file="..\\..\\secret.png")
+        _, out = self.keep(dest, "slide-1 = ..\\..\\secret.png\n")
+        self.assertFalse(list(dest.glob("slide-1.*")))
+        self.assertIn("outside the folder or through a link", out)
+        dest = project(self.root / "b", file="../../secret.png")
+        _, out = self.keep(dest, "slide-1 = ../../secret.png\n")
         self.assertFalse(list(dest.glob("slide-1.*")))
 
     def test_a_linked_slot_folder_is_not_copied(self):

@@ -72,7 +72,9 @@ class SummaryWords(Case):
         self.assertEqual((texts["fr"]["r_later"], texts["en"]["r_later"]), ("après le deck", "later"))
 
     def test_an_unknown_key_or_an_ambiguous_word_is_refused(self):
-        for text in ({"r_lattter": "x"}, {"r_none": "later"}, {"r_none": "a\nb"}, {"r_none": ""}):
+        refused = ({"r_lattter": "x"}, {"r_none": "later"}, {"r_none": "a\nb"}, {"r_none": ""}, {"r_whole": "noir et blanc"})
+        self.configure(lang="en")
+        for text in refused:
             self.configure(text=text)
             with self.assertRaises(settings.SettingsError, msg=text):
                 messages.board_texts()

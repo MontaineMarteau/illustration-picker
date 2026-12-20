@@ -125,6 +125,18 @@ class Cli(Case):
         self.assertEqual(asked, [("--pages", ["https://a"]), ("--commons", "x"), ("--openverse", "owl")])
         self.assertEqual(len(gather.call_args.args[2]), 3)
 
+    def test_a_record_that_is_not_ours_is_never_replaced(self):
+        (self.root / "_candidates").mkdir()
+        (self.root / "_candidates" / "s.json").write_text("{", encoding="utf-8")
+        with mock.patch.object(fc, "fetch", lambda u, **k: png(1600, 900)), quiet() as out:
+            code = fc.main(["--dest", str(self.root), "--slot", "s", "--commons", "x", "--lang", "en"])
+        self.assertEqual(code, 2)
+        self.assertIn("STOP: the record of the slot", out.getvalue())
+        self.assertEqual((self.root / "_candidates" / "s.json").read_text(encoding="utf-8"), "{")
+
+    def test_every_option_says_what_it_takes(self):
+        self.assertTrue(all(s.help for s in fc.SOURCES))
+
     def test_settings_that_cannot_be_used_are_said(self):
         broken = self.root / "s.json"
         broken.write_text("{", encoding="utf-8")

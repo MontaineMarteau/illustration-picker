@@ -43,11 +43,16 @@ from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import settings  # noqa: E402
 import slides  # noqa: E402
-from files import inside, read_file, write_file  # noqa: E402
+from files import (  # noqa: E402
+    inside,
+    read_file,
+    slug,  # noqa: E402
+    write_file,
+)
 from images import has_pillow, image_info, shown_size, thumbnail  # noqa: E402
 from licences import kind_of, usage_of  # noqa: E402
 from messages import board_texts, reason, say, set_lang, setup_console  # noqa: E402
-from rules import RASTER, clean, crop_ok, slot_ok, slug, tint_ok, web_link  # noqa: E402
+from rules import RASTER, clean, crop_ok, slot_ok, tint_ok, web_link  # noqa: E402
 
 PAGE = Path(__file__).resolve().parent / "board"
 # The user chooses among everything that was found. An agent that sets images aside by taste
@@ -260,7 +265,7 @@ def build(
     base, content = dest / fmt.folder, content or {}
     found, skipped = fmt.records(dest)
     for f, e in skipped:
-        say("record_skipped", file=f.name, why=reason(e))
+        say("record_skipped", file=clean(f.name), why=reason(e))
     pillow = has_pillow()
     if not pillow:
         say("no_pillow")
@@ -272,7 +277,7 @@ def build(
         board = Board(dest, base, deck, content, {} if anew else already_kept(dest), thumbs, pool)
         for f, d in found:
             if not slot_ok(d["slot"]):
-                say("slot_skipped", file=f.name)  # its lines would add lines to the summary
+                say("slot_skipped", file=clean(f.name))  # its lines would add lines to the summary
                 continue
             entry, anyway = board.slot(f, d)
             if entry:
@@ -323,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
         deck = slides.prepare(a.dest, a.deck) if a.deck else None
         out, n_slots, n = build(a.dest, a.title, deck, anew=a.anew)
     except settings.SettingsError as e:
-        say("bad_settings", file=e.path, why=e.why)
+        say("bad_settings", why=e)
         return 2
     if not out:
         return 1

@@ -1,17 +1,5 @@
-[project]
-name = "illustration-picker"
-version = "2.0.0"
-description = "Find, choose and credit the illustrations of a deck, a document or a web page, with your agent."
-requires-python = ">=3.10"
-license = "MIT"
-readme = "README.md"
-dependencies = []
-
-[project.optional-dependencies]
-images = ["pillow>=10.3"]
-slides = ["pillow>=10.3", "python-pptx", "pywin32; sys_platform == 'win32'"]
-bin = ["send2trash"]
-dev = ["ruff==0.17.8", "playwright", "pillow>=10.3", "python-pptx"]
+# The settings of the tools that check the code. The plugin is not a Python package: its scripts
+# run where they are, with Python alone (see "Requirements" and "Contributing" in the README).
 
 [tool.ruff]
 line-length = 130

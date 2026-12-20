@@ -24,9 +24,13 @@ class Lines(Case):
         s = parse("# planche talk — Mon talk\n# dossier work/talk · 20/12/2026\nslide-1 = sans image\nslide-2 = plus tard\n")
         self.assertEqual((s.board, s.folder, s.choices), ("talk", "work/talk", []))
 
-    def test_the_words_of_the_settings(self):
-        self.configure(lang="fr", text={"r_later": "après le deck"})
-        self.assertEqual(parse("slide-1 = après le deck\n").todo, ["slide-1 = après le deck"])
+    def test_the_words_of_the_settings_in_any_case(self):
+        self.configure(lang="fr", text={"r_tint": "Couleur", "r_crop": "Recadrage"}, colours={"corail": "#F36C50"})
+        self.assertEqual(
+            read_choice("a.jpg · Couleur corail · recadrage 0 0 50 100")[1], {"tint": "corail", "crop": [0, 0, 50, 100]}
+        )
+        with self.assertRaises(ValueError):
+            read_choice("a.jpg · teinte corail")
 
 
 class Settings(Case):

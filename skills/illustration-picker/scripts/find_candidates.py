@@ -32,18 +32,23 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import settings  # noqa: E402
-from files import read_file, write_file  # noqa: E402
+from files import (  # noqa: E402
+    read_file,
+    slug,  # noqa: E402
+    write_file,
+)
 from images import image_info  # noqa: E402
 from licences import usage_of  # noqa: E402
 from messages import reason, say, set_lang, setup_console, t  # noqa: E402
 from net import fetch, hint_once  # noqa: E402
-from rules import MAX_PIXELS, RASTER, clean, slot_ok, slug  # noqa: E402
+from rules import MAX_PIXELS, RASTER, clean, slot_ok  # noqa: E402
 from sources import MIN_WIDTH, SOURCES, sources_status  # noqa: E402
 
 MIN_BYTES = 15000  # a photo lighter than this is a thumbnail
 MIN_BYTES_DRAWING = 4000  # a flat drawing is light, even 1280 px wide
 MIN_WIDTH_STRIP = 280  # an xkcd strip is small and often very long
-MAX_SHAPE = 4  # wider than high by more than this is a banner; higher than wide by 3, a column
+MAX_WIDE = 4  # wider than high by more than this is a banner
+MAX_TALL = 3  # higher than wide by more than this is a column
 
 
 def interleave(cands: list[dict]) -> list[dict]:
@@ -71,7 +76,7 @@ def worth_keeping(c: dict, data: bytes) -> tuple[str, int, int] | None:
     strip = c["source"] == "xkcd"
     if w < (MIN_WIDTH_STRIP if strip else MIN_WIDTH):
         return None
-    if h and not strip and (w / h > MAX_SHAPE or h / w > 3):
+    if h and not strip and (w / h > MAX_WIDE or h / w > MAX_TALL):
         return None
     return kind, w, h
 
@@ -152,13 +157,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--what", default="", help="what the image must teach, shown on the board")
     ap.add_argument("--concept", default="", help='the idea searched in this run, e.g. "the sieve"; runs stack')
     for s in SOURCES:
-        ap.add_argument(s.flag, nargs="*" if s.flag == "--pages" else None, default=[] if s.flag == "--pages" else "")
+        ap.add_argument(
+            s.flag, nargs="*" if s.flag == "--pages" else None, default=[] if s.flag == "--pages" else "", help=s.help
+        )
     ap.add_argument("--keep", type=int, default=24, help="maximum candidates kept in this run")
     ap.add_argument("--lang", choices=("fr", "en"), help="language of the messages")
     a = ap.parse_args(argv)
+    set_lang(a.lang)
     try:
         settings.get()  # settings that cannot be used are said before anything else
-        set_lang(a.lang)
         if a.sources:
             sources_status()
             return 0
@@ -173,7 +180,10 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         gather(a.dest, a.slot, cands, a.what, a.concept, a.keep)
     except settings.SettingsError as e:
-        say("bad_settings", file=e.path, why=e.why)
+        say("bad_settings", why=e)
+        return 2
+    except (settings.RecordError, OSError) as e:  # the record of the slot is not ours: it is never replaced
+        say("bad_record", why=reason(e))
         return 2
     return 0
 

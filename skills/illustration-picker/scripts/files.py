@@ -71,6 +71,11 @@ def write_file(path: Path | str, data: bytes | str, root: Path | str) -> None:
     os.replace(tmp, path)
 
 
+def slug(name: str) -> str:
+    """File-safe form of a name: every character but letters, digits, ".", "_" and "-" is "-"."""
+    return re.sub(r"[^A-Za-z0-9._-]", "-", name.strip())
+
+
 def relative_to(path: Path | str, base: Path | str) -> str | None:
     """path relative to base, with "/", or None when it is not under base (another drive too)."""
     try:

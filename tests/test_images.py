@@ -109,6 +109,16 @@ class WithPillow(Case):
                 self.assertFalse(images.has_pillow())
         self.assertIn("Pillow 10.3 or later", out.getvalue())
 
+    def test_a_damaged_image_gives_no_thumbnail_and_no_copy(self):
+        data = real_png(300, 200)
+        damaged = data[:60] + b"XXXX" + data[64:]  # a chunk type broken after the header
+        self.assertEqual(images.image_info(damaged)[0], "png", "the header alone looks right")
+        self.assertFalse(images.thumbnail(damaged, self.root / "t.jpg", self.root))
+        (self.root / "a.png").write_bytes(damaged)
+        with self.assertRaises(images.ImageRefused) as caught:
+            images.save_copy(self.root / "a.png", self.root / "b.png", self.root, crop=[0, 0, 50, 50])
+        self.assertEqual(caught.exception.code, "damaged")
+
     def test_a_decompression_bomb_gives_no_thumbnail(self):
         real_png(1, 1)  # skips without Pillow
         self.assertFalse(images.thumbnail(png(10000, 8900, bytes(30000)), self.root / "b.jpg", self.root))

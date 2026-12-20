@@ -23,4 +23,5 @@ if not os.environ.get("NETWORK"):
 
 import settings  # noqa: E402
 
+settings.HOME_FILE = CACHE / "no-home-settings.json"
 settings.configure([], cache=str(CACHE))

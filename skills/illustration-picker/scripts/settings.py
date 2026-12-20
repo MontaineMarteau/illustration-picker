@@ -32,7 +32,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from files import read_file, write_file
+from files import read_file, slug, write_file
 
 HOME_FILE = Path.home() / ".illustration-picker.json"
 ENV_FILE = "ILLUSTRATION_PICKER_SETTINGS"
@@ -55,11 +55,12 @@ COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 
 
 class SettingsError(ValueError):
-    """A settings file that cannot be used; path and why say which and what."""
+    """Settings that cannot be used: why, and where when it is known (a file, or "values" for
+    those given to configure())."""
 
-    def __init__(self, path: Path | str, why: str) -> None:
-        super().__init__("%s: %s" % (path, why))
-        self.path, self.why = Path(path), why
+    def __init__(self, why: str, where: Path | str | None = None) -> None:
+        super().__init__("%s: %s" % (where, why) if where else why)
+        self.why, self.where = why, where
 
 
 def _merge(base: dict, more: dict) -> dict:
@@ -73,9 +74,9 @@ def _read(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as e:
-        raise SettingsError(path, str(e)) from e
+        raise SettingsError(str(e), path) from e
     if not isinstance(data, dict):
-        raise SettingsError(path, "not a JSON object")
+        raise SettingsError("not a JSON object", path)
     return data
 
 
@@ -95,17 +96,21 @@ def _check(s: dict, path: Path | str) -> dict:
         ("trust_proxy", bool),
     ):
         if not isinstance(s[name], kind):
-            raise SettingsError(path, "%s must be a %s" % (name, kind.__name__))
+            raise SettingsError("%s must be a %s" % (name, kind.__name__), path)
+    for name in ("keys", "text", "options"):
+        bad = [k for k, v in s[name].items() if not isinstance(v, str)]
+        if bad:
+            raise SettingsError("%s: the values must be text: %s" % (name, ", ".join(map(str, bad))), path)
     if s["lang"] not in ("", "fr", "en"):
-        raise SettingsError(path, "lang must be fr or en")
+        raise SettingsError("lang must be fr or en", path)
     bad = [n for n, c in s["colours"].items() if not (isinstance(c, str) and COLOUR.fullmatch(c))]
     if bad:
-        raise SettingsError(path, "colours must be #rrggbb: %s" % ", ".join(bad))
+        raise SettingsError("colours must be #rrggbb: %s" % ", ".join(bad), path)
     for name in ("cover_slots", "generic_folders"):
         try:
             re.compile(s[name])
         except re.error as e:
-            raise SettingsError(path, "%s: %s" % (name, e)) from e
+            raise SettingsError("%s: %s" % (name, e), path) from e
     return s
 
 
@@ -118,10 +123,9 @@ def load(files: list[Path | str] | None = None, **values: Any) -> dict[str, Any]
     """The settings: the defaults, each file over the previous, then values."""
     files = default_files() if files is None else [Path(f) for f in files]
     s = dict(DEFAULTS)
-    for f in files:
-        s = _merge(s, _read(f))
-    s = _merge(s, values)
-    return _check(s, files[-1] if files else "settings")
+    for f in files:  # checked file by file: an error is said with the file that brought it
+        s = _check(_merge(s, _read(f)), f)
+    return _check(_merge(s, values), "values")
 
 
 _current: dict[str, Any] | None = None
@@ -173,7 +177,7 @@ class RecordError(ValueError):
 
 
 class CreditsError(ValueError):
-    """credits.json is unreadable, or written by another tool: it must never be replaced. cause
+    """credits.json is unreadable, or written by another tool: it must never be replaced. code
     says why, for messages.reason()."""
 
     def __init__(self, cause: Exception) -> None:
@@ -309,7 +313,7 @@ def natural(path: Path | str) -> tuple[list[int], str]:
 
 
 # Storage names, which do not say what the board is about; "generic_folders" adds to them.
-GENERIC = r"assets|images?|medias?|visuals|photos?|illustrations?|slides|deck"
+GENERIC = r"assets|images?|medias?|visuals|visuels|photos?|illustrations?|slides|deck"
 
 
 def board_id(dest: Path | str) -> str:
@@ -320,7 +324,7 @@ def board_id(dest: Path | str) -> str:
     generic = re.compile("(%s%s)$" % (GENERIC, "|" + extra if extra else ""), re.I)
     parts = [p for p in reversed(Path(dest).resolve().parts) if not generic.match(p)]
     name = re.sub(r"^\d{4}-\d{2}(-\d{2})?-", "", parts[0]) if parts else ""
-    return re.sub(r"[^A-Za-z0-9._-]", "-", name).strip("-") or "illustrations"
+    return slug(name).strip("-") or "illustrations"
 
 
 def cache_root() -> Path:

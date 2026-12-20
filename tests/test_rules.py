@@ -4,9 +4,10 @@ slot name are; what a licence allows and how an image is credited."""
 import re
 
 import _paths  # noqa: F401  (puts the scripts on the import path)
+from files import slug
 from helpers import Case
 from licences import credit_line, kind_of, usage_of
-from rules import clean, crop_ok, host_in, markdown_text, slot_ok, slug, tint_ok, web_link
+from rules import clean, crop_ok, host_in, markdown_text, slot_ok, tint_ok, web_link
 
 
 class Text(Case):

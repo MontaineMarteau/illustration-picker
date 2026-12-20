@@ -45,12 +45,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import settings  # noqa: E402
-from files import inside, read_file, relative_to, write_file  # noqa: E402
-from images import ImageRefused, save_copy  # noqa: E402
+from files import FileRefused, inside, read_file, relative_to, slug, write_file  # noqa: E402
+from images import save_copy  # noqa: E402
 from licences import credit_line, usage_of  # noqa: E402
 from messages import USAGE_LABELS, lang, reason, say, set_lang, setup_console, t  # noqa: E402
-from rules import IMAGE_SUFFIXES, clean, markdown_text, slug, web_link  # noqa: E402
+from rules import IMAGE_SUFFIXES, clean, markdown_text, web_link  # noqa: E402
 from summary import Summary, SummaryRefused, parse, read_choice  # noqa: E402
+
+# The copies this script may take out: images, and the SVGs that version 1.0.0 kept.
+REMOVABLE = (*IMAGE_SUFFIXES, ".svg")
 
 
 class Stop(Exception):
@@ -72,7 +75,7 @@ class Project:
     def open(cls, dest: Path) -> Project:
         found, skipped = settings.fmt().records(dest)
         for f, e in skipped:
-            say("record_skipped", file=f.name, why=reason(e))
+            say("record_skipped", file=clean(f.name), why=reason(e))
         try:
             credits = settings.fmt().read_credits(dest)
         except settings.CreditsError as e:
@@ -123,7 +126,7 @@ def remove(p: Project, slot: str, name: str) -> None:
     if p.credits.pop(name, None) is None:
         return
     f = inside(p.dest, name, flat=True, root=p.dest)
-    if not (f and f.suffix.lower() in IMAGE_SUFFIXES and f.is_file()):
+    if not (f and f.suffix.lower() in REMOVABLE and f.is_file()):
         return
     try:
         from send2trash import send2trash
@@ -252,7 +255,7 @@ def keep_one(p: Project, slot: str, value: str, several: bool, replace: bool) ->
     source = inside(p.dest / settings.fmt().folder / folder, c["file"], flat=True, root=p.dest)
     try:
         if not source:
-            raise ImageRefused(c["file"])
+            raise FileRefused("outside", c["file"])
         save_copy(source, p.dest / name, p.dest, chosen.get("crop"), settings.get()["colours"].get(colour, colour))
     except ImportError:
         say("copy_failed", slot=slot, file=c["file"], why=t("need_pillow"))
@@ -373,7 +376,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return record_summary(a.dest, text)
     except settings.SettingsError as e:
-        say("bad_settings", file=e.path, why=e.why)
+        say("bad_settings", why=e)
         return 2
 
 
