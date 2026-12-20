@@ -21,8 +21,10 @@ class Network(unittest.TestCase):
         return mock.patch("sys.stdout", io.StringIO())
 
     def test_commons_answers_and_serves_its_thumbnails(self):
-        with self.quiet():
+        with self.quiet() as out:
             cands = sources.from_commons("lighthouse", n=2)
+        if not cands and "too busy" in out.getvalue():  # Commons' own words, whatever our language
+            self.skipTest("Commons search is overloaded right now, twice in a row")
         self.assertTrue(cands, "Commons returns nothing: User-Agent refused (429) or API changed")
         self.assertGreater(len(net.fetch(cands[0]["url"], timeout=30)), fc.MIN_BYTES)
 
