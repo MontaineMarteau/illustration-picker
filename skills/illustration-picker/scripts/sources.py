@@ -23,6 +23,7 @@ MIN_WIDTH = 500  # px; a smaller image carries nothing on a 16:9 slide 1800 px w
 BUSY_WAIT = 3  # seconds before asking Commons again
 PAGE_LEADS = 240  # image addresses looked at in one web page at most
 TITLE = 120  # characters of a page title kept
+CLOSE_BUDGET = 5  # seconds to read the end of a page left open (see read_page)
 # What is almost never an illustration.
 NOISE = re.compile(
     r"logo|icon|avatar|sprite|badge|favicon|pixel|spacer|banner|"
@@ -54,6 +55,14 @@ def _json(url: str, headers: dict | None = None, timeout: float = 25) -> dict:
 # --- Web pages ----------------------------------------------------------------------------
 
 
+class PageRefused(ValueError):
+    """A web page given up. code says why: too_slow."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
 class Page(HTMLParser):
     """What a page says of its images, in one pass: title, author, og:image, the src then the
     data-src of its <img>, and the caption of each image inside a <figure>. A parser, not
@@ -66,6 +75,7 @@ class Page(HTMLParser):
         self._figure: tuple[list, list] | None = None
         self._text: list | None = None
         self._in_title = False
+        self._deadline: float | None = None  # set by read_page before close()
 
     def handle_starttag(self, tag: str, attrs: list) -> None:
         a = {k: v or "" for k, v in attrs}
@@ -98,6 +108,8 @@ class Page(HTMLParser):
             self._figure = None
 
     def handle_data(self, data: str) -> None:
+        if self._deadline is not None and time.monotonic() > self._deadline:
+            raise PageRefused("too_slow")
         if self._in_title and len(self.title) < TITLE:  # a title left open must not grow with the page
             self.title += data[:TITLE]
         if self._text is not None:
@@ -110,8 +122,13 @@ class Page(HTMLParser):
 
 
 def read_page(html: str) -> Page:
+    """PageRefused("too_slow") when the end of a page left open (a tag or a comment never
+    closed) takes more than CLOSE_BUDGET to read. Python releases before the 2025 fix of
+    HTMLParser (CVE-2025-6069), the last python.org installers of 3.10 to 3.12 among them,
+    read that end in quadratic time: hours for a crafted page of 1 MB."""
     p = Page()
-    p.feed(html)
+    p.feed(html)  # linear on every release: what is left open waits for close()
+    p._deadline = time.monotonic() + CLOSE_BUDGET
     p.close()
     return p
 

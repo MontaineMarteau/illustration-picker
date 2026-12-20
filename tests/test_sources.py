@@ -81,10 +81,25 @@ class Pages(Case):
         self.assertEqual([c for c in cands if c["url"].endswith("/d.jpg")][0]["author"], "Jane Doe")
 
     def test_a_page_is_read_in_linear_time(self):
+        """Or given up in time, on Python releases before the 2025 fix of HTMLParser."""
         start = time.monotonic()
-        sources.read_page("<img " * 200000)
-        sources.read_page("<figure>" * 50000)
-        self.assertLess(time.monotonic() - start, 10)
+        with mock.patch.object(sources, "CLOSE_BUDGET", 2):
+            for html in ("<img " * 200000, "<!--" * 200000, "</a" * 200000, "<figure>" * 50000):
+                try:
+                    sources.read_page(html)
+                except sources.PageRefused as e:
+                    self.assertEqual(e.code, "too_slow")
+        self.assertLess(time.monotonic() - start, 15)
+
+    def test_a_page_too_slow_to_read_is_said_and_skipped(self):
+        # Text ending on "&amp" waits for close(), where the budget applies.
+        with (
+            mock.patch.object(sources, "CLOSE_BUDGET", -1),
+            mock.patch.object(sources, "fetch_text", return_value="<img src='a.jpg'>x &amp"),
+            quiet() as out,
+        ):
+            self.assertEqual(sources.from_pages(["https://example.org/a"]), [])
+        self.assertIn("page skipped (too slow)", out.getvalue())
 
     def test_a_title_left_open_does_not_grow_with_the_page(self):
         """Python releases before the 2025 fix of HTMLParser read the tags inside a <title>."""
