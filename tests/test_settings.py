@@ -52,6 +52,17 @@ class Names(unittest.TestCase):
         self.assertEqual([d["slot"] for _, d in self.format.records(self.dest)], ["b"])
 
 
+class Keys(unittest.TestCase):
+
+    def test_the_variable_then_the_settings_file(self):
+        with mock.patch.dict(settings.SETTINGS, keys={"unsplash": " from-file "}), mock.patch.dict(os.environ, {"UNSPLASH_ACCESS_KEY": ""}):
+            self.assertEqual(settings.key("unsplash", "UNSPLASH_ACCESS_KEY"), "from-file")
+            with mock.patch.dict(os.environ, {"UNSPLASH_ACCESS_KEY": "from-env"}):
+                self.assertEqual(settings.key("unsplash", "UNSPLASH_ACCESS_KEY"), "from-env")
+        with mock.patch.dict(settings.SETTINGS, keys={}), mock.patch.dict(os.environ, {"PIXABAY_API_KEY": ""}):
+            self.assertEqual(settings.key("pixabay", "PIXABAY_API_KEY"), "")
+
+
 class Folders(unittest.TestCase):
 
     def test_the_board_is_named_after_its_subject(self):

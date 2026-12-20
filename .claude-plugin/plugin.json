@@ -1,7 +1,7 @@
 {
   "name": "illustration-picker",
   "version": "2.0.0",
-  "description": "Find illustrations for slides, documents and web pages from free sources, choose them on a board in your browser, and keep their credits and licences.",
+  "description": "Find illustrations for slides, documents and web pages from free sources, choose them on a board in your browser, and keep their credits and licences. Free personal keys open Unsplash and Pixabay (optional).",
   "author": {
     "name": "Montaine Marteau",
     "url": "https://github.com/MontaineMarteau"

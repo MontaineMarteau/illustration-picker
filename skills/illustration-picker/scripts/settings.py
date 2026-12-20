@@ -5,6 +5,7 @@ Everything works without a settings file. One is read from the path in the
 ILLUSTRATION_PICKER_SETTINGS variable, else from ~/.illustration-picker.json:
 
     {
+      "keys": {"unsplash": "...", "pixabay": "..."},   your own free keys, see the README
       "lang": "fr",                          language of the board and the messages
       "colours": {"brand": "#007F9E"},       tints offered on the board
       "show_usage": false,                   hide what each licence allows
@@ -22,6 +23,7 @@ import re
 from pathlib import Path
 
 DEFAULTS = {
+    "keys": {},
     "lang": "",
     "colours": {"blue": "#1F6FB2", "green": "#2E9E6B", "orange": "#E07B2A", "red": "#C8403A"},
     "show_usage": True,
@@ -43,6 +45,11 @@ def load_settings():
 
 
 SETTINGS = load_settings()
+
+
+def key(source, variable):
+    """An access key: the environment variable first, then "keys" in the settings file."""
+    return (os.environ.get(variable, "") or str(SETTINGS["keys"].get(source) or "")).strip()
 
 
 class Format:

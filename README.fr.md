@@ -63,8 +63,20 @@ Codex lance les commandes dans un bac à sable sans accès réseau par défaut, 
 - **Python 3.10 ou plus récent**. La recherche, la planche et les crédits ne demandent aucun autre paquet. Vérification : `python3 --version` (Mac, Linux) ou `py -3 --version` (Windows). Installation : [python.org](https://www.python.org/downloads/), ou `winget install Python.Python.3.12` sous Windows, ou `brew install python` sur Mac. Sur un Mac avec le Python de python.org, lancez une fois *Install Certificates.command*, dans le dossier Python des Applications.
 - **Facultatif, recadrage et couleurs** : `pip install pillow`. Sans lui, la planche les masque.
 - **Facultatif, vos vraies slides** : PowerPoint sous Windows, et `pip install pillow python-pptx pywin32`. Une copie du deck est exportée ; le vôtre n'est jamais ouvert.
-- **Facultatif, photos Unsplash** : une Access Key obtenue sur [unsplash.com/developers](https://unsplash.com/developers) (créer une application, copier l'Access Key), dans la variable d'environnement `UNSPLASH_ACCESS_KEY`.
-- **Facultatif, dessins Pixabay** : la clé affichée sur [pixabay.com/api/docs](https://pixabay.com/api/docs/) une fois connecté, dans la variable d'environnement `PIXABAY_API_KEY`. Les images signalées comme générées par IA sont écartées. Toutes les autres sources fonctionnent sans clé.
+### Clés (facultatif)
+
+Cinq sources fonctionnent sans clé : les pages web, Wikimedia Commons, Openverse, les musées et xkcd. Deux demandent votre propre clé, gratuite :
+
+- **Unsplash**, pour les photos : créez un compte, puis une application sur [unsplash.com/oauth/applications](https://unsplash.com/oauth/applications), et copiez son *Access Key*.
+- **Pixabay**, surtout pour les dessins : créez un compte, puis copiez la clé affichée sur [pixabay.com/api/docs](https://pixabay.com/api/docs/).
+
+Écrivez-les dans un fichier nommé `.illustration-picker.json`, dans votre dossier personnel (`C:\Users\<vous>` sous Windows, `/Users/<vous>` sur Mac) :
+
+```json
+{"keys": {"unsplash": "votre Access Key", "pixabay": "votre clé"}}
+```
+
+Ne collez jamais une clé dans la conversation avec votre agent. Les variables d'environnement `UNSPLASH_ACCESS_KEY` et `PIXABAY_API_KEY` fonctionnent aussi. `python find_candidates.py --sources` indique les sources ouvertes.
 
 ### Réglages
 

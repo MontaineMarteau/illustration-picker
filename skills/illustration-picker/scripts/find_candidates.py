@@ -49,7 +49,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import REPO, default_lang, say, setup_console, slug, t, usage_of  # noqa: E402
 from images import image_info  # noqa: E402
-from settings import FORMAT  # noqa: E402
+from settings import FORMAT, key  # noqa: E402
 
 LANG = default_lang()
 
@@ -295,7 +295,7 @@ def from_museums(query, n=8):
 
 
 def unsplash_key():
-    return os.environ.get("UNSPLASH_ACCESS_KEY", "").strip()
+    return key("unsplash", "UNSPLASH_ACCESS_KEY")
 
 
 def from_unsplash(query, n=12):
@@ -334,7 +334,7 @@ def from_unsplash(query, n=12):
 
 
 def pixabay_key():
-    return os.environ.get("PIXABAY_API_KEY", "").strip()
+    return key("pixabay", "PIXABAY_API_KEY")
 
 
 def from_pixabay(query, drawings=False, n=12):
@@ -542,8 +542,10 @@ def sources_status(names=None):
             ("--openverse", True, "src_openverse"), ("--museums", True, "src_museums"),
             ("--xkcd", True, "src_xkcd"), ("--unsplash", bool(unsplash_key()), "src_unsplash"),
             ("--pixabay", bool(pixabay_key()), "src_pixabay")]
-    for flag, is_open, key in rows:
-        print("  %-12s %-7s %s" % ((names or {}).get(flag, flag), t(LANG, "open" if is_open else "closed"), t(LANG, key)))
+    for flag, is_open, text in rows:
+        print("  %-12s %-7s %s" % ((names or {}).get(flag, flag), t(LANG, "open" if is_open else "closed"), t(LANG, text)))
+    if not all(is_open for _, is_open, _ in rows):
+        say(LANG, "how_to_open")
 
 
 def main(argv=None):
