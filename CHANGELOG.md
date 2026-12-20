@@ -2,12 +2,12 @@
 
 Versions follow [semantic versioning](https://semver.org): the first number changes when something you used no longer works the same way.
 
-## Unreleased
+## 2.0.1 — 20 December 2026
 
 - On Linux and macOS, slides exported as `Slide1.PNG` by an exporter passed to `slides.prepare` are found: the extension is read whatever its case.
 - On Python releases older than the 2025 fix of `html.parser` (CVE-2025-6069), which include the last python.org installers of Python 3.10 to 3.12 for Windows and macOS, a web page whose end is left open (a tag or a comment never closed) is given up after 5 seconds and said, instead of being read for hours. Newer releases read it in linear time, as before.
 
-## 2.0.0 — December 2026
+## 2.0.0 — 20 December 2026
 
 The choice board is new. Records written by 1.0.0 still open; summaries copied from a 1.0.0 board are still read.
 
