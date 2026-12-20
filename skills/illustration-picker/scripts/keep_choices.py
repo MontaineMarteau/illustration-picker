@@ -33,6 +33,7 @@ Usage:
     python keep_choices.py --dest illustrations --choice "slide-3=02-commons.jpg"
 """
 import argparse
+import os
 import re
 import sys
 import urllib.parse
@@ -178,7 +179,11 @@ def write_sources(dest, rows):
     """One line per image in SOURCES.md. An image replaced loses its line; the rest of the file,
     written by hand or by another tool, is not touched."""
     f = Path(dest) / "SOURCES.md"
-    text = read_file(f, dest).decode("utf-8") if f.exists() or f.is_symlink() else t(LANG, "sources_title") + "\n"
+    try:
+        text = read_file(f, dest).decode("utf-8-sig") if f.exists() or f.is_symlink() else t(LANG, "sources_title") + "\n"
+    except (OSError, UnicodeDecodeError) as e:  # a file written by hand in another encoding, or a link
+        say(LANG, "sources_untouched", why=e)
+        return
     lines = text.rstrip("\n").split("\n")
     heads = [i for i, x in enumerate(lines) if re.match(r"\|\s*(File|Fichier)\s*\|\s*(Slot|Slide|Emplacement)\s*\|", x)]
     if not heads:
@@ -305,6 +310,16 @@ def record(dest, text=None, choices=(), header="", redo=False):
     return 1 if failed or not (said["choices"] or said["todo"]) else 0
 
 
+def summary_root(dest, summary):
+    """The folder a summary is checked against: the project when it is in it (no link on the
+    way), else the summary's own folder."""
+    try:
+        rel = os.path.relpath(os.path.abspath(summary), os.path.abspath(dest))
+    except ValueError:  # another drive
+        return Path(summary).parent
+    return dest if not (rel.startswith("..") or os.path.isabs(rel)) else Path(summary).parent
+
+
 def main(argv=None):
     global LANG
     setup_console()
@@ -326,7 +341,7 @@ def main(argv=None):
         return 1
     # The summary is read like any file of the project: never through a link.
     try:
-        text = read_file(summary, a.dest if not a.summary else summary.parent).decode("utf-8-sig")
+        text = read_file(summary, summary_root(a.dest, summary) if a.summary else a.dest).decode("utf-8-sig")
     except (OSError, UnicodeDecodeError) as e:
         say(LANG, "bad_summary", why=e)
         return 1

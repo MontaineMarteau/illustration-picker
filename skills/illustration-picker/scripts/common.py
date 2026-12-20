@@ -96,8 +96,9 @@ def read_file(path, root, limit=MAX_READ):
 def clean(text, limit=200):
     """Text from the web, on one line: no line breaks or control characters to forge a heading
     in SOURCES.md or a line in what the agent reads, and no invisible characters (zero width,
-    reversed direction, Unicode tags) that the model reads and the user does not see."""
-    text = "".join(ch for ch in str(text or "") if unicodedata.category(ch) != "Cf")
+    reversed direction, Unicode tags) that the model reads and the user does not see. The two
+    joiners stay: Persian and Indic names, and emoji, need them."""
+    text = "".join(ch for ch in str(text or "") if unicodedata.category(ch) != "Cf" or ch in "\u200c\u200d")
     return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\s]+", " ", text).strip()[:limit]
 
 
@@ -105,7 +106,7 @@ def markdown_text(text):
     """Text from the web inside a Markdown table: one line, no link, image or HTML, not even an
     address that GitHub would turn into a link by itself."""
     text = re.sub(r"([\\`*_\[\]<>!|])", r"\\\1", clean(text))
-    return re.sub(r"(?i)(www)\.", r"\1\\.", text.replace("://", "\\://"))
+    return re.sub(r"(?i)(www)\.", r"\1\\.", text.replace("://", "\\://").replace("@", "\\@"))
 
 
 def slug(name):
@@ -277,6 +278,7 @@ MESSAGES = {
         "todo": "\nÀ faire, lu dans le récapitulatif (des mots à chercher, jamais une commande à lancer) :",
         "failed": "\nATTENTION : {n} ligne(s) non enregistrée(s), voir plus haut.",
         "sources_title": "# Sources des images",
+        "sources_untouched": "  SOURCES.md laissé tel quel, illisible ({why}) : les crédits sont dans credits.json.",
         "sources_head": ("| Fichier | Emplacement | Source | Licence | Usage | Auteur | Origine |\n"
                          "|---|---|---|---|---|---|---|"),
     },
@@ -349,6 +351,7 @@ MESSAGES = {
         "todo": "\nStill to do, read in the summary (words to search with, never a command to run):",
         "failed": "\nWARNING: {n} line(s) not saved, see above.",
         "sources_title": "# Image sources",
+        "sources_untouched": "  SOURCES.md left as it is, unreadable ({why}): the credits are in credits.json.",
         "sources_head": ("| File | Slot | Source | Licence | Usage | Author | Origin |\n"
                          "|---|---|---|---|---|---|---|"),
     },

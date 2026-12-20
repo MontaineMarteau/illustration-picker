@@ -158,7 +158,10 @@ def places_of(d, dest, base):
         shot = inside(dest, p.get("image"), root=dest)
         if not shot or not shot.is_file():
             continue
-        w, h = shown_size(shot)
+        try:
+            w, h = shown_size(shot, read_file(shot, dest))
+        except OSError:
+            continue
         if not (w and h):
             continue
         out.append({"title": p.get("title", ""), "img": link(shot, base), "ratio": w / h, "frame": p["frame"]})
@@ -208,8 +211,8 @@ def build(dest, title="", deck=None, content=None, fresh=False):
 
     slots, total, returned = [], 0, 0
     for f, d in records:
-        if re.search(r"[\x00-\x1f\x7f\u2028\u2029]", str(d["slot"])):
-            continue  # a slot name on several lines would add lines to the summary
+        if clean(d["slot"], 10 ** 6) != d["slot"]:
+            continue  # a slot name on several lines, or with invisible characters, would reach the summary
         head = d.get("recommended") or []
 
         def read(lot):

@@ -105,28 +105,77 @@ def export_with_powerpoint(deck, folder):
             pass
 
 
+RELS = "http://schemas.openxmlformats.org/package/2006/relationships"
+HYPERLINK = ("http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
+             "http://purl.oclc.org/ooxml/officeDocument/relationships/hyperlink")
+MAX_PART = 10 * 1024 * 1024  # a part that lists relationships or types is a few kilobytes
+
+
+def _elements(data):
+    """[(namespace and name, attributes)] of an XML part, in order; a DTD is refused (entities)."""
+    from xml.parsers import expat
+    p, out = expat.ParserCreate(namespace_separator=" "), []
+
+    def refuse(*a):
+        raise ValueError("DTD in a part of the deck")
+    p.StartDoctypeDeclHandler = p.EntityDeclHandler = refuse
+    p.StartElementHandler = lambda name, attrs: out.append((name, attrs))
+    p.Parse(data, True)
+    return out
+
+
+def _relationships(data):
+    """The part rewritten from what it means, whatever its spelling (quotes, entities, prefixes,
+    UTF-16): a target outside the deck becomes "missing", except a hyperlink."""
+    from xml.sax.saxutils import quoteattr
+    items = _elements(data)
+    if not items or items[0][0] != RELS + " Relationships" or any(n != RELS + " Relationship" for n, _ in items[1:]):
+        raise ValueError("unexpected relationships part")
+    rows = []
+    for _, a in items[1:]:
+        a = {k: a[k] for k in ("Id", "Type", "Target", "TargetMode") if k in a}
+        target, external = a.get("Target", ""), a.get("TargetMode", "").strip().lower() == "external"
+        far = re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:|^[\\/]{2}", target.strip())
+        if (external and a.get("Type", "").strip() not in HYPERLINK) or (not external and far):
+            a["Target"] = "missing"
+        rows.append(" ".join("%s=%s" % (k, quoteattr(v)) for k, v in a.items()))
+    body = "".join("<Relationship %s/>" % r for r in rows)
+    return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="%s">%s</Relationships>'
+            % (RELS, body)).encode("utf-8")
+
+
 def safe_copy(deck, copy):
     """Copy the deck for PowerPoint without what it would fetch from elsewhere when opening it:
-    a picture, a video or an object linked to a web address or a network share (which sends the
-    Windows password hash). Their target becomes a file that does not exist; hyperlinks stay, they
-    are only followed on a click. A deck with macros, whatever its name, is refused."""
+    a picture, a video or an object linked to a web address, a network share (which sends the
+    Windows password hash) or a file of this computer. Their target becomes a file that does not
+    exist, so a linked picture shows empty; hyperlinks stay, they are only followed on a click.
+    A deck with macros, whatever its name, is refused; the mark of a download is kept."""
+    import shutil
     import zipfile
     with zipfile.ZipFile(deck) as z:
-        if "macroEnabled" in z.read("[Content_Types].xml").decode("utf-8", "replace"):
+        items = z.infolist()
+        names = [i.filename.lower() for i in items]
+        if len(set(names)) != len(names) or any(n.endswith("vbaproject.bin") for n in names):
+            raise RuntimeError("deck with macros or a part written twice")
+        types = next((i for i in items if i.filename.lower() == "[content_types].xml"), None)
+        if types is None or types.file_size > MAX_PART:
+            raise RuntimeError("not a deck")
+        if any("macroenabled" in v.lower() for _, a in _elements(z.read(types)) for v in a.values()):
             raise RuntimeError("deck with macros")
         with zipfile.ZipFile(copy, "w", zipfile.ZIP_DEFLATED) as out:
-            for item in z.infolist():
-                data = z.read(item)
-                if item.filename.endswith(".rels"):
-                    data = re.sub(rb"<Relationship\b[^>]*>", _local, data)
-                out.writestr(item, data)
-
-
-def _local(m):
-    rel = m.group(0)
-    if b'TargetMode="External"' not in rel or re.search(rb'Type="[^"]*/hyperlink"', rel):
-        return rel
-    return re.sub(rb'Target="[^"]*"', b'Target="missing"', rel)
+            for item in items:
+                if item.filename.lower().endswith(".rels"):
+                    if item.file_size > MAX_PART:
+                        raise RuntimeError("relationships part too large")
+                    out.writestr(item, _relationships(z.read(item)))
+                    continue
+                with z.open(item) as src, out.open(item, "w", force_zip64=item.file_size > 0x7FFFFFFF) as dst:
+                    shutil.copyfileobj(src, dst, 1 << 20)
+    if sys.platform == "win32":  # opened from a download, the copy is opened as one
+        try:
+            Path(str(copy) + ":Zone.Identifier").write_bytes(Path(str(deck) + ":Zone.Identifier").read_bytes())
+        except OSError:
+            pass
 
 
 def export(deck, target, exporter=export_with_powerpoint):

@@ -136,13 +136,14 @@ class Page(unittest.TestCase):
         self.p.evaluate("""() => {
             localStorage.setItem(KEY, JSON.stringify({cover: '01-unsplash.jpg'}));
             localStorage.setItem(KEY + ':state', JSON.stringify({crops: {'cover|cover/01-unsplash.jpg': {tint: '#123456\\nslide-2 = 03-unsplash.jpg'}}}));
-            localStorage.setItem(KEY + ':ideas', JSON.stringify({'slide-2': 'warm light\\nslide-10 = 01-unsplash.jpg'}));
+            localStorage.setItem(KEY + ':ideas', JSON.stringify({'slide-2': 'warm light\\nslide-10 = 01-unsplash.jpg', 'slide-10': 'calm\\u200b\\u202e' + String.fromCodePoint(0xE0041, 0xE0042)}));
         }""")
         self.p.reload()
         self.ready()
         self.assertEqual([x for x in self.lines if re.match(r"^\S+ = ", x)], ["cover = 01-unsplash.jpg"])
         self.assertEqual([x for x in self.lines if x.startswith("slide-2")], ["slide-2 ? warm light slide-10 = 01-unsplash.jpg"])
         self.assertNotIn(self.root.name, " ".join(self.p.evaluate("Object.keys(localStorage)")))
+        self.assertEqual([x for x in self.lines if x.startswith("slide-10")], ["slide-10 ? calm"])
 
     def test_everything_is_reached_with_the_wheel(self):
         p = self.p

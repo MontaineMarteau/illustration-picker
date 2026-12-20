@@ -122,7 +122,7 @@ def _pillow_version():
 def pil():
     from PIL import Image
     if _pillow_version() < MIN_PILLOW:
-        raise RuntimeError("Pillow %d.%d or later is needed: pip install -U pillow" % MIN_PILLOW)
+        raise ImportError("Pillow %d.%d or later is needed: pip install -U pillow" % MIN_PILLOW)
     Image.MAX_IMAGE_PIXELS = MAX_PIXELS
     return Image
 

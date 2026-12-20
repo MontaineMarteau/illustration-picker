@@ -462,7 +462,9 @@ function suffix(id, c) {
 const thumb = (i, c) => { i.onerror = () => { i.onerror = null; i.src = c.src; }; i.src = c.mini; };
 // Browser storage is shared by every local page: only images of this board and the known words
 // reach the summary, and every line of it stays one line, whatever was stored.
-const flat = x => String(x || '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ');
+// Invisible characters too (zero width, reversed direction, Unicode tags): the user reads the
+// summary before pasting it, and must see everything it says. The two joiners stay.
+const flat = x => String(x || '').replace(/(?:[\p{Cc}\u2028\u2029]|(?![\u200c\u200d])\p{Cf})+/gu, ' ');
 const oneLine = x => flat(x).trim().slice(0, 1000);
 const known = (id, refs) => (refs || []).filter(r => byRef[r]);
 function write() {

@@ -142,6 +142,10 @@ def check_address(url):
     p = urllib.parse.urlsplit(url)
     if p.scheme not in ("http", "https") or not p.hostname:
         raise Refused("scheme")
+    # Nothing but a host and a port: no user name, no backslash, which a proxy may read otherwise
+    # than Python ("http://10.0.0.5\\@upload.wikimedia.org/").
+    if not re.fullmatch(r"[A-Za-z0-9._\-]+(:\d+)?|\[[0-9A-Fa-f:.]+\](:\d+)?", p.netloc):
+        raise Refused("address")
     try:
         addresses = [socket.inet_ntoa(socket.inet_aton(p.hostname))]  # 127.1, 2130706433, 0x7f000001
     except (OSError, UnicodeError):

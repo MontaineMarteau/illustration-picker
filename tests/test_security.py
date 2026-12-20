@@ -316,25 +316,56 @@ class ThirdAudit(unittest.TestCase):
             read_file(dest / "big.txt", dest, limit=10)
 
     def test_the_deck_copy_fetches_nothing_from_elsewhere(self):
+        """Whatever the spelling of the part: quotes, spaces, entities, UTF-16, prefixes, case."""
+        import xml.etree.ElementTree as ET
         import zipfile
         import slides
-        deck, copy = self.root / "deck.pptx", self.root / "copy.pptx"
-        rels = ('<Relationships><Relationship Id="rId1" Type="http://x/relationships/image" Target="\\\\host\\share\\x.png" TargetMode="External"/>'
-                '<Relationship Id="rId2" Type="http://x/relationships/hyperlink" Target="https://example.org/" TargetMode="External"/>'
-                '<Relationship Id="rId3" Type="http://x/relationships/image" Target="../media/image1.png"/></Relationships>')
+        ns, img = slides.RELS, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
+        hyper = slides.HYPERLINK[0]
+        types = ('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                 '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>')
+        unc = "\\\\attacker.example\\share\\a.png"
+        base = '<Relationship Id="rId1" Type="%s" Target="%s" TargetMode="External"/>' % (img, unc)
+        variants = {
+            "plain": ("_rels/slide1.xml.rels", '<Relationships xmlns="%s">%s</Relationships>' % (ns, base), "utf-8"),
+            "quotes": ("_rels/slide1.xml.rels", "<Relationships xmlns='%s'><Relationship Id='rId1' Type='%s' Target='%s' TargetMode='External'/></Relationships>" % (ns, img, unc), "utf-8"),
+            "spaces": ("_rels/slide1.xml.rels", '<Relationships xmlns="%s"><Relationship Id = "rId1" Type = "%s" Target = "%s" TargetMode = "External"/></Relationships>' % (ns, img, unc), "utf-8"),
+            "entity": ("_rels/slide1.xml.rels", '<Relationships xmlns="%s">%s</Relationships>' % (ns, base.replace("External", "&#69;xternal")), "utf-8"),
+            "utf16": ("_rels/slide1.xml.rels", '<?xml version="1.0" encoding="UTF-16"?><Relationships xmlns="%s">%s</Relationships>' % (ns, base), "utf-16"),
+            "trick": ("_rels/slide1.xml.rels", '<Relationships xmlns="%s" xmlns:xType="urn:x/hyperlink">%s</Relationships>' % (ns, base), "utf-8"),
+            "prefix": ("_rels/slide1.xml.rels", '<r:Relationships xmlns:r="%s"><r:Relationship Id="rId1" Type="%s" Target="%s" TargetMode="External"/></r:Relationships>' % (ns, img, unc), "utf-8"),
+            "case": ("_rels/slide1.xml.RELS", '<Relationships xmlns="%s">%s</Relationships>' % (ns, base), "utf-8"),
+            "order": ("_rels/slide1.xml.rels", '<Relationships xmlns="%s"><Relationship Id="rId1" Type="%s" Target="%s?a&gt;b" TargetMode="External"/></Relationships>' % (ns, img, unc), "utf-8"),
+        }
+        for label, (name, xml, enc) in variants.items():
+            deck, copy = self.root / (label + ".pptx"), self.root / (label + "-copy.pptx")
+            with zipfile.ZipFile(deck, "w") as z:
+                z.writestr("[Content_Types].xml", types)
+                z.writestr("ppt/slides/" + name, xml.encode(enc))
+            slides.safe_copy(deck, copy)
+            part = zipfile.ZipFile(copy).read("ppt/slides/" + name)
+            self.assertNotIn(b"attacker", part, label)
+            self.assertEqual(ET.fromstring(part)[0].get("Target"), "missing", label)
+        deck = self.root / "kept.pptx"
+        rels = ('<Relationships xmlns="%s"><Relationship Id="rId2" Type="%s" Target="https://example.org/" TargetMode="External"/>'
+                '<Relationship Id="rId3" Type="%s" Target="../media/image1.png"/></Relationships>' % (ns, hyper, img))
         with zipfile.ZipFile(deck, "w") as z:
-            z.writestr("[Content_Types].xml", "<Types/>")
+            z.writestr("[Content_Types].xml", types)
             z.writestr("ppt/slides/_rels/slide1.xml.rels", rels)
-        slides.safe_copy(deck, copy)
-        out = zipfile.ZipFile(copy).read("ppt/slides/_rels/slide1.xml.rels").decode()
-        self.assertNotIn("host", out)
-        self.assertIn('Target="missing"', out)
+        slides.safe_copy(deck, self.root / "kept-copy.pptx")
+        out = zipfile.ZipFile(self.root / "kept-copy.pptx").read("ppt/slides/_rels/slide1.xml.rels").decode()
         self.assertIn("https://example.org/", out)
         self.assertIn("../media/image1.png", out)
+        for macro in ("macroEnabled", "MacroEnabled", "macro&#69;nabled"):
+            with zipfile.ZipFile(deck, "w") as z:
+                z.writestr("[Content_Types].xml", types.replace("presentation.main+xml", "presentation.%s.main+xml" % macro))
+            with self.assertRaises(RuntimeError, msg=macro):
+                slides.safe_copy(deck, self.root / "copy2.pptx")
         with zipfile.ZipFile(deck, "w") as z:
-            z.writestr("[Content_Types].xml", '<Types><Override ContentType="application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml"/></Types>')
-        with self.assertRaises(RuntimeError):
-            slides.safe_copy(deck, self.root / "copy2.pptx")
+            z.writestr("[Content_Types].xml", types)
+            z.writestr("ppt/slides/_rels/slide1.xml.rels", '<!DOCTYPE x [<!ENTITY a "b">]><Relationships xmlns="%s"/>' % ns)
+        with self.assertRaises(ValueError):
+            slides.safe_copy(deck, self.root / "copy3.pptx")
 
     def test_a_key_does_not_follow_a_redirection_elsewhere(self):
         import urllib.request
@@ -370,10 +401,26 @@ class ThirdAudit(unittest.TestCase):
         with mock.patch("find_candidates.unsplash_key", lambda: "k"):
             kc.notify_unsplash({"source": "unsplash", "download_location": "https://[x"}, "a.jpg")
 
+    def test_an_address_a_proxy_may_read_otherwise_is_refused(self):
+        for url in ("http://10.0.0.5\\@upload.wikimedia.org/x.png", "http://user:pw@upload.wikimedia.org/x.png",
+                    "http://upload.wikimedia.org%2e/x.png"):
+            with self.assertRaises(fc.Refused, msg=url):
+                fc.check_address(url)
+
+    def test_an_old_pillow_is_said_not_a_crash(self):
+        import images
+        with mock.patch.object(images, "_pillow_version", lambda: (9, 4)):
+            with self.assertRaises(ImportError):
+                images.pil()
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertFalse(images.has_pillow())
+
     def test_invisible_characters_and_bare_addresses_are_dropped(self):
         from common import clean, markdown_text
         hidden = "Jane\u200b Doe\u202e\U000e0041\U000e0042"
         self.assertEqual(clean(hidden), "Jane Doe")
+        self.assertEqual(clean("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"), "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645")
+        self.assertNotIn("@", markdown_text("jane@evil.example").replace("\\@", ""))
         self.assertNotIn("://", markdown_text("see https://evil.example").replace("\\://", ""))
         self.assertNotIn("www.", markdown_text("www.evil.example").replace("www\\.", ""))
         for local in ("::a00:1", "::ffff:0:a00:1", "::1"):
