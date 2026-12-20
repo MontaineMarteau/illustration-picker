@@ -6,10 +6,12 @@ candidate cannot be judged: a 200 px image carries nothing on a full-width slide
 
 Thumbnails, crops and colours need Pillow; without it the board hides them.
 """
+import io
 import re
-import shutil
 import struct
 from pathlib import Path
+
+from common import write_file
 
 
 def image_info(data):
@@ -100,6 +102,15 @@ def _svg(data):
 
 # --- Files on disk --------------------------------------------------------------------
 
+MAX_PIXELS = 40_000_000  # a small file can decode into gigabytes
+
+
+def pil():
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+    return Image
+
+
 def has_pillow():
     try:
         import PIL.Image  # noqa: F401
@@ -144,18 +155,20 @@ def _on_white(im):
     return ground
 
 
-def thumbnail(path, target, side=520):
+def thumbnail(path, target, root, side=520):
     """A light copy for the wall of images: sixty originals at once make the page heavy.
     Returns False when the file cannot be read (an SVG, a damaged file)."""
     if Path(target).exists():
         return True
     try:
-        from PIL import Image, ImageOps
-        with Image.open(path) as im:
+        from PIL import ImageOps
+        with pil().open(path) as im:
             im.draft("RGB", (side * 2, side * 2))
             im = _on_white(ImageOps.exif_transpose(im))
             im.thumbnail((side, side))
-            im.save(target, "JPEG", quality=84)
+            out = io.BytesIO()
+            im.save(out, "JPEG", quality=84)
+        write_file(target, out.getvalue(), root)
         return True
     except Exception:
         return False
@@ -177,15 +190,19 @@ def tint(im, colour):
     return Image.merge("RGB", bands)
 
 
-def save_copy(source, target, crop=None, colour=None):
-    """Copy the candidate; it is rewritten only when a crop (left, top, width, height in %)
-    or a colour was chosen."""
+def save_copy(source, target, root, crop=None, colour=None):
+    """Copy the candidate, its bytes only; it is rewritten only when a crop (left, top, width,
+    height in %) or a colour was chosen. Only an image is copied."""
     source, target = Path(source), Path(target)
+    data = source.read_bytes()
+    if not image_info(data)[0]:
+        raise OSError("not an image: %s" % source.name)
     if not crop and not colour:
-        shutil.copy2(source, target)
+        write_file(target, data, root)
         return
-    from PIL import Image, ImageOps
-    with Image.open(source) as im:
+    from PIL import ImageOps
+    out = io.BytesIO()
+    with pil().open(io.BytesIO(data)) as im:
         profile = im.info.get("icc_profile")
         im = ImageOps.exif_transpose(im)
         if im.mode not in ("RGB", "L"):
@@ -199,6 +216,7 @@ def save_copy(source, target, crop=None, colour=None):
             im, profile = tint(im, colour), None
         extra = {"icc_profile": profile} if profile else {}
         if target.suffix.lower() in (".jpg", ".jpeg"):
-            im.convert("RGB").save(target, "JPEG", quality=93, subsampling=0, **extra)
+            im.convert("RGB").save(out, "JPEG", quality=93, subsampling=0, **extra)
         else:
-            im.save(target, **extra)
+            im.save(out, format=im.format or target.suffix.lstrip(".").upper().replace("JPG", "JPEG"), **extra)
+    write_file(target, out.getvalue(), root)

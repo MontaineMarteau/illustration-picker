@@ -39,24 +39,47 @@ def default_lang():
     return "fr" if loc.lower().startswith("fr") else "en"
 
 
-def inside(folder, name, flat=False):
+def inside(folder, name, flat=False, root=None):
     """The path of a file name read from a record or credits.json, or None when it would leave
-    the folder: "..", an absolute path, a drive or a network path (\\\\server\\share)."""
+    root (the folder by default): "..", an absolute path, a drive, a network path, or a link,
+    of a file or of any folder between root and it (git creates links when it clones)."""
     name = str(name or "")
     if not name or "\x00" in name or re.match(r"^([\\/]|[A-Za-z]:)", name) or (flat and re.search(r"[\\/]", name)):
         return None
-    folder = os.path.realpath(folder)
-    path = os.path.realpath(os.path.join(folder, name))
-    if os.path.commonpath([folder, path]) != folder or path == folder:
+    root = os.path.abspath(root or folder)
+    lexical = os.path.normpath(os.path.join(os.path.abspath(folder), name))
+    rel = os.path.relpath(lexical, root)
+    if rel == "." or rel.startswith("..") or os.path.isabs(rel):
+        return None
+    if os.path.normcase(os.path.realpath(lexical)) != os.path.normcase(os.path.join(os.path.realpath(root), rel)):
         return None
     from pathlib import Path
-    return Path(path)
+    return Path(lexical)
+
+
+def write_file(path, data, root):
+    """Write a whole file inside root, never through a link, and replace it in one step: a
+    half-written credits.json or board is never left behind."""
+    from pathlib import Path
+    path = Path(path)
+    if inside(path.parent, path.name, flat=True, root=root) is None:
+        raise OSError("refused, outside %s or through a link: %s" % (root, path))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(".%s.%d.tmp" % (path.name, os.getpid()))
+    with open(tmp, "xb") as f:
+        f.write(data.encode("utf-8") if isinstance(data, str) else data)
+    os.replace(tmp, path)
 
 
 def clean(text, limit=200):
     """Text from the web, on one line: no line breaks or control characters to forge a heading
     in SOURCES.md or a line in what the agent reads."""
     return re.sub(r"[\x00-\x1f\x7f\u2028\u2029\s]+", " ", str(text or "")).strip()[:limit]
+
+
+def markdown_text(text):
+    """Text from the web inside a Markdown table: one line, no link, image or HTML."""
+    return re.sub(r"([\\`*_\[\]<>!|])", r"\\\1", clean(text))
 
 
 def slug(name):

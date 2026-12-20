@@ -38,9 +38,9 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slides as deck_slides  # noqa: E402
-from common import BOARD_TEXT, clean, default_lang, inside, kind_of, say, setup_console, slug, usage_of  # noqa: E402
+from common import BOARD_TEXT, clean, default_lang, inside, kind_of, say, setup_console, slug, usage_of, write_file  # noqa: E402
 from images import has_pillow, shown_size, thumbnail  # noqa: E402
-from settings import FORMAT, SETTINGS, board_id, cache_dir, natural, shown_folder  # noqa: E402
+from settings import FORMAT, SETTINGS, board_id, cache_dir, cache_root, natural, shown_folder  # noqa: E402
 
 LANG = default_lang()
 PAGE = Path(__file__).resolve().parent / "board"
@@ -84,8 +84,8 @@ def already_kept(dest):
             continue
         candidate = v.get("candidate")
         if not candidate:
-            kept, folder = inside(dest, name, flat=True), dest / FORMAT.folder / slug(slot)
-            if not (kept and kept.is_file() and folder.is_dir()):
+            kept, folder = inside(dest, name, flat=True, root=dest), inside(dest / FORMAT.folder, slug(slot), root=dest)
+            if not (kept and kept.is_file() and folder and folder.is_dir()):
                 continue
             mark = hashlib.md5(kept.read_bytes()).hexdigest()
             candidate = next((p.name for p in folder.iterdir() if p.is_file()
@@ -148,7 +148,7 @@ def places_of(d, dest, base):
     """Where the same image appears on a web page, each place with its own format."""
     out = []
     for p in d.get("places") or []:
-        shot = inside(dest, p.get("image"))
+        shot = inside(dest, p.get("image"), root=dest)
         if not shot or not shot.is_file():
             continue
         w, h = shown_size(shot)
@@ -178,25 +178,27 @@ def build(dest, title="", deck=None, content=None, fresh=False):
         say(LANG, "no_pillow")
 
     def candidate(folder, c, recommended):
-        path = inside(base / folder, c.get("file"), flat=True)
+        path = inside(base / folder, c.get("file"), flat=True, root=dest)
         if not path or not path.is_file():
             return None
         w, h = shown_size(path)
-        mini = minis / ("%s-%s-%d.jpg" % (folder, path.stem, path.stat().st_size))
+        mini = minis / ("%s.jpg" % hashlib.md5(path.read_bytes()).hexdigest())
         src = "%s/%s" % (quote(folder), quote(c["file"]))
         out = {k: clean(c.get(k)) for k in ("title", "note", "source", "author", "licence", "concept")}
         out["page"] = web_link(c.get("page"))
         reason = c.get("reason")
-        return dict(out, f=c["file"], src=src, mini=link(mini, base) if pillow and thumbnail(path, mini) else src,
+        return dict(out, f=c["file"], src=src, mini=link(mini, base) if pillow and thumbnail(path, mini, cache_root()) else src,
                     w=w or c.get("width") or 4, h=h or c.get("height") or 3, n=rank(c), kind=kind_of(c),
                     usage=usage_of(c), rec=c["file"] in recommended, reason=reason if isinstance(reason, str) else "")
 
     slots, total, returned = [], 0, 0
     for f, d in records:
+        if re.search(r"[\x00-\x1f\x7f\u2028\u2029]", str(d["slot"])):
+            continue  # a slot name on several lines would add lines to the summary
         head = d.get("recommended") or []
 
         def read(lot):
-            with ThreadPoolExecutor() as pool:
+            with ThreadPoolExecutor(4) as pool:
                 return [x for x in pool.map(lambda c: candidate(f.stem, c, head), lot or []) if x]
         cands = read(d.get("candidates"))
         names = {c["f"] for c in cands}
@@ -238,7 +240,7 @@ def build(dest, title="", deck=None, content=None, fresh=False):
                        ("JS", (PAGE / "board.js").read_text(encoding="utf-8")),
                        ("DATA", json.dumps(data, ensure_ascii=False).replace("<", "\\u003c"))):
         page = page.replace("{{%s}}" % key, value)
-    out.write_text(page, encoding="utf-8")
+    write_file(out, page, dest)
     if returned:
         say(LANG, "shown_anyway", n=returned)
     return out, len(slots), total

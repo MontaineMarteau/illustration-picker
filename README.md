@@ -101,7 +101,7 @@ Images from web pages are the most useful for a notion with a template or a gest
 
 ## What leaves your computer
 
-The search words go to the sources you use, and the images are downloaded from them: `commons.wikimedia.org`, `upload.wikimedia.org`, `thumb.wikimedia.org`, `api.openverse.org` and the image hosts it points to (such as `live.staticflickr.com`), `collectionapi.metmuseum.org`, `images.metmuseum.org`, `api.artic.edu`, `www.artic.edu`, `www.explainxkcd.com`, `xkcd.com`, `imgs.xkcd.com`, `api.unsplash.com`, `images.unsplash.com`, `pixabay.com`, and the web pages given to the search. Nothing else: no account, no statistics. The plugin has no hook and no server; it runs three Python scripts when the agent calls them.
+The search words go to the sources you use, and the images are downloaded from them: `commons.wikimedia.org`, `upload.wikimedia.org`, `thumb.wikimedia.org`, `api.openverse.org` and the image hosts it points to (such as `live.staticflickr.com`), `collectionapi.metmuseum.org`, `images.metmuseum.org`, `api.artic.edu`, `www.artic.edu`, `www.explainxkcd.com`, `xkcd.com`, `imgs.xkcd.com`, `api.unsplash.com`, `images.unsplash.com`, `pixabay.com`, the web pages given to the search, and the hosts their images point to (redirections included); only addresses on the internet are opened, never your computer nor your local network. Nothing else: no account, no statistics. The plugin has no hook and no server; it runs three Python scripts when the agent calls them.
 
 ## Files
 

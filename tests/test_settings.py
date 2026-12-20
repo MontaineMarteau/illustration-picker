@@ -37,7 +37,7 @@ class Names(unittest.TestCase):
         d = self.format.read_record(f)
         self.assertEqual((d["slot"], d["frame"]["slide"], d["frame"]["whole"]), ("S-1", 3, True), "a frame keeps its slide number")
         self.assertEqual((d["candidates"][0]["kind"], d["places"][0]["image"], d["places"][0]["frame"]["whole"]), ("drawing", "page.png", False))
-        self.format.write_record(f, d)
+        self.format.write_record(f, d, self.dest)
         self.assertEqual(json.loads(f.read_text(encoding="utf-8")), raw)
 
     def test_credits_in_other_words(self):

@@ -10,6 +10,9 @@ from unittest import mock
 
 import _paths  # noqa: F401
 import keep_choices as kc
+from test_find import png
+
+PNG = png(4, 4)
 
 
 def make_dest(tmp):
@@ -21,7 +24,7 @@ def make_dest(tmp):
         (base / slot).mkdir(parents=True)
         cands = []
         for f in files:
-            (base / slot / f).write_bytes(("%s/%s" % (slot, f)).encode())
+            (base / slot / f).write_bytes(PNG + ("%s/%s" % (slot, f)).encode())
             src = f.split("-", 1)[1].split(".")[0]
             cands.append({"file": f, "source": src, "author": "A. Author",
                           "licence": {"commons": "CC BY 4.0", "xkcd": "CC BY-NC 2.5",
@@ -59,8 +62,8 @@ class Keep(unittest.TestCase):
             "slide-5 ? more\n"
             "slide-6 ? an hourglass running out\n")
         self.assertEqual(code, 0)
-        self.assertEqual((self.dest / "slide-1.jpg").read_bytes(), b"slide-1/01-commons.jpg")
-        self.assertEqual((self.dest / "slide-2.jpg").read_bytes(), b"slide-3/01-met.jpg")
+        self.assertEqual((self.dest / "slide-1.jpg").read_bytes(), PNG + b"slide-1/01-commons.jpg")
+        self.assertEqual((self.dest / "slide-2.jpg").read_bytes(), PNG + b"slide-3/01-met.jpg")
         credits = json.loads((self.dest / "credits.json").read_text(encoding="utf-8"))
         self.assertEqual(credits["slide-1.jpg"]["credit"], "A. Author, Wikimedia Commons, CC BY 4.0")
         self.assertEqual(credits["slide-2.jpg"]["candidate"], "slide-3/01-met.jpg")
@@ -114,11 +117,11 @@ class Keep(unittest.TestCase):
     def test_file_of_another_slot_found_once_or_refused_when_ambiguous(self):
         code, out = self.run_keep("slide-1 = 01-page.jpg\n")
         self.assertIn("comes from slide-2", out)
-        self.assertEqual((self.dest / "slide-1.jpg").read_bytes(), b"slide-2/01-page.jpg")
+        self.assertEqual((self.dest / "slide-1.jpg").read_bytes(), PNG + b"slide-2/01-page.jpg")
         code, out = self.run_keep("slide-1 = 02-met.jpg\n")
         self.assertEqual(code, 1)
         self.assertIn("be specific", out, "02-met.jpg is in slide-2 and slide-3: never at random")
-        self.assertEqual((self.dest / "slide-1.jpg").read_bytes(), b"slide-2/01-page.jpg")
+        self.assertEqual((self.dest / "slide-1.jpg").read_bytes(), PNG + b"slide-2/01-page.jpg")
 
     def test_one_image_per_slot_replaced_by_the_board_or_with_redo(self):
         self.run_keep("slide-1 = 01-commons.jpg\n")

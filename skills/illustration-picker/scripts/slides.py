@@ -21,7 +21,8 @@ import tempfile
 from pathlib import Path
 
 from common import default_lang, say
-from settings import cache_dir
+from common import write_file
+from settings import cache_dir, cache_root
 
 WIDTH = 1600
 PP_ALERTS_NONE = 1
@@ -106,7 +107,9 @@ def export_with_powerpoint(deck, folder):
 
 
 def export(deck, target, exporter=export_with_powerpoint):
-    from PIL import Image
+    import io
+    from images import pil
+    Image = pil()
     target.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="board-slides-", ignore_cleanup_errors=True) as tmp:
         copy, raw = Path(tmp) / "deck.pptx", Path(tmp) / "png"
@@ -120,7 +123,9 @@ def export(deck, target, exporter=export_with_powerpoint):
             with Image.open(p) as im:
                 im = im.convert("RGB")
                 im.thumbnail((WIDTH, WIDTH))
-                im.save(target / ("s%02d.jpg" % i), "JPEG", quality=86)
+                out = io.BytesIO()
+                im.save(out, "JPEG", quality=86)
+                write_file(target / ("s%02d.jpg" % i), out.getvalue(), cache_root())
     return len(pngs)
 
 
@@ -152,7 +157,7 @@ def prepare(dest, deck, notes=None, redo=False, exporter=export_with_powerpoint,
         say(lang, "slides_failed", err="%s: %s" % (type(e).__name__, str(e)[:200]))
         return None
     d.update(signature=signature, deck=deck.name, folder=str(cache))
-    record.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_file(record, json.dumps(d, ensure_ascii=False, indent=1), cache_root())
     return d
 
 

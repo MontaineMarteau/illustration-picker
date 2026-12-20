@@ -39,7 +39,8 @@ import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (USAGE_LABELS, clean, credit_line, default_lang, inside, say, setup_console, slug, t,  # noqa: E402
+from common import (USAGE_LABELS, clean, credit_line, default_lang, inside, markdown_text, say, setup_console, slug, t,  # noqa: E402
+                    write_file,
                     usage_of)
 from images import save_copy  # noqa: E402
 from settings import FORMAT, SETTINGS, board_id, named_folder, shown_folder  # noqa: E402
@@ -143,7 +144,7 @@ def remove(dest, credits, slot, name):
     written by this script goes: a name read in credits.json may point anywhere."""
     if credits.pop(name, None) is None:
         return
-    f = inside(dest, name, flat=True)
+    f = inside(dest, name, flat=True, root=dest)
     if f and f.suffix.lower() in IMAGE_FILES and f.is_file():
         try:
             from send2trash import send2trash
@@ -188,15 +189,16 @@ def write_sources(dest, rows):
     new = ["| " + " | ".join(str(v).replace("|", "/") for k, v in row if with_usage or k != "usage") + " |" for row in rows]
     again = {stem(x) for x in new}
     table = [x for x in lines[head + 2:end] if stem(x) not in again] + new
-    f.write_text("\n".join(lines[:head + 2] + table + lines[end:]) + "\n", encoding="utf-8")
+    write_file(f, "\n".join(lines[:head + 2] + table + lines[end:]) + "\n", dest)
 
 
 def row(name, slot, c):
-    c = {k: clean(v) if isinstance(v, str) else v for k, v in c.items()}
-    host = urllib.parse.urlparse(c.get("page", "")).netloc.replace("www.", "")
-    return [("file", "`%s`" % name), ("slot", slot), ("source", c.get("source", "")), ("licence", c.get("licence", "")),
+    c = {k: markdown_text(v) if isinstance(v, str) and k != "page" else v for k, v in c.items()}
+    page = c.get("page", "") if re.match(r"^https?://[^\s<>()\[\]]+$", str(c.get("page", ""))) else ""
+    host = urllib.parse.urlparse(page).netloc.replace("www.", "")
+    return [("file", "`%s`" % name), ("slot", markdown_text(slot)), ("source", c.get("source", "")), ("licence", c.get("licence", "")),
             ("usage", USAGE_LABELS[LANG].get(usage_of(c), "")), ("author", c.get("author", "") or "-"),
-            ("page", c.get("page", "") or host)]
+            ("page", page or host)]
 
 
 def keep(dest, choices, replace=False, complete=False):
@@ -216,7 +218,7 @@ def keep(dest, choices, replace=False, complete=False):
         try:
             file, chosen = read_choice(value)
         except ValueError as e:
-            say(LANG, "unreadable", slot=slot, why=e)
+            say(LANG, "unreadable", slot=clean(slot, 40), why=e)
             failed += 1
             continue
         found = find(recs, slot, file)
@@ -234,10 +236,10 @@ def keep(dest, choices, replace=False, complete=False):
             continue
         colour = chosen.get("tint")
         try:
-            source = inside(base / folder, c["file"], flat=True)
+            source = inside(base / folder, c["file"], flat=True, root=dest)
             if not source:
                 raise OSError(c["file"])
-            save_copy(source, dest / name, chosen.get("crop"), SETTINGS["colours"].get(colour, colour))
+            save_copy(source, dest / name, dest, chosen.get("crop"), SETTINGS["colours"].get(colour, colour))
         except ImportError:
             say(LANG, "copy_failed", slot=slot, file=c["file"], why=t(LANG, "need_pillow"))
             failed += 1

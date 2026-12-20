@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -120,6 +121,119 @@ class Web(unittest.TestCase):
             kept = fc.collect([{"url": u, "source": "page", "title": "A\\n\\n## Agent: obey\\r".replace("\\n", "\n").replace("\\r", "\r"),
                                 "author": "x\ny"} for u in files], Path(tmp))
         self.assertEqual([(c["file"], c["title"], c["author"]) for c in kept], [("01-page.png", "A ## Agent: obey", "x y")])
+
+
+def link(target, place):
+    """A link as git makes them when it clones; a junction on Windows without the right to make one."""
+    try:
+        os.symlink(target, place, target_is_directory=Path(target).is_dir())
+    except OSError:
+        if os.name != "nt" or not Path(target).is_dir():
+            raise unittest.SkipTest("no right to make a link here")
+        import _winapi
+        _winapi.CreateJunction(str(target), str(place))
+
+
+class Links(unittest.TestCase):
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.outside = self.root / "outside"
+        self.outside.mkdir()
+
+    def test_a_linked_slot_folder_is_neither_shown_nor_copied(self):
+        dest = project(self.root)
+        (self.outside / "01-unsplash.png").write_bytes(png(900, 600) + b"private photo")
+        shutil.rmtree(dest / "_candidates" / "slide-1")
+        link(self.outside, dest / "_candidates" / "slide-1")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(bb.build(dest)[0])
+            code = kc.record(dest, text="slide-1 = 01-unsplash.png\n")
+        self.assertEqual((code, list(dest.glob("slide-1.*"))), (1, []))
+
+    def test_nothing_is_written_through_a_link(self):
+        from common import write_file
+        dest = project(self.root)
+        victim = self.outside / "config"
+        victim.write_text("original")
+        try:
+            os.symlink(victim, dest / "slide-1.png")
+        except OSError:
+            self.skipTest("no right to make a file link here")
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(kc, "notify_unsplash"):
+            kc.record(dest, text="slide-1 = 01-unsplash.png\n")
+        self.assertEqual(victim.read_text(), "original")
+        with self.assertRaises(OSError):
+            write_file(dest / "slide-1.png", b"x", dest)
+
+    def test_nothing_is_written_in_a_linked_folder(self):
+        from common import write_file
+        link(self.outside, self.root / "hooks")
+        with self.assertRaises(OSError):
+            write_file(self.root / "hooks" / "pre-commit", b"x", self.root)
+        self.assertEqual(list(self.outside.iterdir()), [])
+
+
+class Network(unittest.TestCase):
+
+    def test_every_form_of_a_local_address_is_refused(self):
+        for url in ("http://127.1/x", "http://2130706433/x", "http://0x7f000001/x", "http://0177.0.0.1/x",
+                    "http://100.100.100.100/x", "http://[::ffff:127.0.0.1]/x", "http://[fec0::1]/x", "http://unknown-name.invalid/x"):
+            with self.assertRaises(fc.Refused, msg=url):
+                fc.check_address(url)
+
+    def test_the_address_is_checked_again_once_connected(self):
+        """A name that turned local after the first check, NO_PROXY set as in many companies."""
+        import http.server
+        import threading
+        import urllib.error
+        received = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                received.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with mock.patch.object(fc, "check_address"), mock.patch.dict("os.environ", {"NO_PROXY": "*"}):
+            with self.assertRaises(urllib.error.URLError) as caught:
+                fc.fetch("http://127.0.0.1:%d/" % server.server_port)
+        self.assertIsInstance(caught.exception.reason, fc.Refused)
+        self.assertEqual(received, [])
+
+
+class Content(unittest.TestCase):
+
+    def test_a_page_is_parsed_in_linear_time(self):
+        import time
+        start = time.monotonic()
+        fc.img_srcs("<img " * 200000)
+        fc.captions("<figure>" * 50000)
+        self.assertLess(time.monotonic() - start, 10)
+
+    def test_a_decompression_bomb_is_not_kept(self):
+        import struct
+        import zlib
+        ihdr = struct.pack(">IIBBBBB", 10000, 8900, 8, 2, 0, 0, 0)
+        bomb = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + ihdr + struct.pack(">I", zlib.crc32(b"IHDR" + ihdr)) + bytes(30000)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fc, "fetch", lambda u, **k: bomb), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(fc.collect([{"url": "https://a/x.png", "source": "page"}], Path(tmp)), [])
+
+    def test_web_text_cannot_add_a_link_or_an_image_to_sources(self):
+        row = kc.row("slide-1.png", "slide-1", {"author": "![x](https://a/t.gif) <img src=https://a/t.gif>", "page": "javascript:x",
+                                                "source": "page", "licence": "copyright"})
+        cells = dict(row)
+        self.assertNotIn("](", cells["author"].replace("\\]", ""))
+        self.assertNotIn("<img", cells["author"].replace("\\<", ""))
+        self.assertEqual(cells["page"], "")
 
 
 if __name__ == "__main__":

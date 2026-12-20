@@ -16,11 +16,11 @@ The choice board is new. Records written by 1.0.0 still open; summaries copied f
 - Optional settings file `~/.illustration-picker.json`: your own Unsplash and Pixabay keys, language, colours, names of the files on disk.
 
 Security, after an audit:
-- Downloads: http and https only, never a local file nor the local network, 30 MB at most; an SVG that carries a script is not kept.
-- A file name read from a record or from `credits.json` never leaves its folder: nothing outside the folder is read, copied or deleted.
+- Downloads: http and https only, never a local file nor the local network (checked again once connected), 30 MB and 90 seconds at most, 40 megapixels at most; SVG files are not downloaded. Web pages are read in a time proportional to their size.
+- A file name read from a record or from `credits.json` never leaves its folder, and no file is read or written through a link (git creates links when it clones a project). Thumbnails live out of the project.
 - The Unsplash key is sent to `api.unsplash.com` only.
 - The board accepts only valid colours, crops and http(s) links; it builds no HTML from data.
-- Text from the web is kept on one line, and the skill tells the agent it is data, never instructions.
+- Text from the web is kept on one line and cannot add a link, an image or HTML to SOURCES.md; the summary only carries images of the board; the skill tells the agent that web text is data, never instructions.
 - PowerPoint opens the copy of a deck with macros disabled, and only a `.pptx`.
 - No program is started from the project folder (the board's JavaScript is checked by the tests instead).
 

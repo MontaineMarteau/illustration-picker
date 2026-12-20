@@ -9,7 +9,7 @@ ILLUSTRATION_PICKER_SETTINGS variable, else from ~/.illustration-picker.json:
       "lang": "fr",                          language of the board and the messages
       "colours": {"brand": "#007F9E"},       tints offered on the board
       "show_usage": false,                   hide what each licence allows
-      "cache": "D:/cache/illustrations",     thumbnails and slides kept out of the project
+      "cache": "D:/cache/illustrations",     thumbnails and exported slides (default: the user cache)
       "root": "D:/work",                     folders are written relative to it in the summary
       "cover_slots": "(cover|title)",        slots whose image fills the right half
       "text": {"later": "I will decide in the deck"},
@@ -97,8 +97,9 @@ class Format:
     def read_record(self, path):
         return self._nested(json.loads(Path(path).read_text(encoding="utf-8")), True)
 
-    def write_record(self, path, record):
-        Path(path).write_text(json.dumps(self._nested(record, False), ensure_ascii=False, indent=2), encoding="utf-8")
+    def write_record(self, path, record, root):
+        from common import write_file
+        write_file(path, json.dumps(self._nested(record, False), ensure_ascii=False, indent=2), root)
 
     def records(self, dest):
         """(file, record) for every readable record of the folder."""
@@ -120,7 +121,8 @@ class Format:
 
     def write_credits(self, dest, credits):
         out = {k: self._rename("credit", v, False) if isinstance(v, dict) else v for k, v in credits.items()}
-        (Path(dest) / "credits.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+        from common import write_file
+        write_file(Path(dest) / "credits.json", json.dumps(out, ensure_ascii=False, indent=2), dest)
 
 
 FORMAT = Format(SETTINGS["format"])
@@ -146,14 +148,20 @@ def board_id(dest):
     return re.sub(r"[^A-Za-z0-9._-]", "-", name).strip("-") or "illustrations"
 
 
+def cache_root():
+    """Out of every project: a thumbnail shipped with a project could show another image than
+    the file that would be kept."""
+    if SETTINGS["cache"]:
+        return Path(SETTINGS["cache"])
+    base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"
+    return Path(base) / "illustration-picker"
+
+
 def cache_dir(dest):
-    """Thumbnails and exported slides: next to the candidates, or in the cache of the settings,
-    one folder per board."""
+    """Thumbnails and exported slides of one board."""
     dest = Path(dest).resolve()
-    if not SETTINGS["cache"]:
-        return dest / FORMAT.folder / "_cache"
     mark = hashlib.md5(str(dest).lower().encode("utf-8")).hexdigest()[:6]
-    return Path(SETTINGS["cache"]) / ("%s-%s" % (board_id(dest), mark))
+    return cache_root() / ("%s-%s" % (board_id(dest), mark))
 
 
 def shown_folder(dest):

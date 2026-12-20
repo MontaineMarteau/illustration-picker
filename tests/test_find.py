@@ -27,7 +27,10 @@ class Response:
         self.headers = headers or {}
 
     def read(self, size=-1):
-        return self.body if size is None or size < 0 else self.body[:size]
+        """Like a real answer: the body once, then nothing."""
+        size = len(self.body) if size is None or size < 0 else size
+        chunk, self.body = self.body[:size], self.body[size:]
+        return chunk
 
     def __enter__(self):
         return self

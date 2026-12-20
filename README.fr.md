@@ -101,7 +101,7 @@ Les images des pages web sont les plus utiles pour une notion qui a un gabarit o
 
 ## Ce qui sort de votre ordinateur
 
-Les mots de la recherche partent vers les sources utilisées, et les images en sont téléchargées : `commons.wikimedia.org`, `upload.wikimedia.org`, `thumb.wikimedia.org`, `api.openverse.org` et les hébergeurs d'images qu'il indique (comme `live.staticflickr.com`), `collectionapi.metmuseum.org`, `images.metmuseum.org`, `api.artic.edu`, `www.artic.edu`, `www.explainxkcd.com`, `xkcd.com`, `imgs.xkcd.com`, `api.unsplash.com`, `images.unsplash.com`, `pixabay.com`, et les pages web données à la recherche. Rien d'autre : ni compte, ni statistiques. Le plugin n'a ni hook ni serveur ; il lance trois scripts Python quand l'agent les appelle.
+Les mots de la recherche partent vers les sources utilisées, et les images en sont téléchargées : `commons.wikimedia.org`, `upload.wikimedia.org`, `thumb.wikimedia.org`, `api.openverse.org` et les hébergeurs d'images qu'il indique (comme `live.staticflickr.com`), `collectionapi.metmuseum.org`, `images.metmuseum.org`, `api.artic.edu`, `www.artic.edu`, `www.explainxkcd.com`, `xkcd.com`, `imgs.xkcd.com`, `api.unsplash.com`, `images.unsplash.com`, `pixabay.com`, les pages web données à la recherche, et les serveurs où sont rangées leurs images (redirections comprises) ; seules des adresses sur internet sont ouvertes, jamais votre ordinateur ni votre réseau local. Rien d'autre : ni compte, ni statistiques. Le plugin n'a ni hook ni serveur ; il lance trois scripts Python quand l'agent les appelle.
 
 ## Fichiers produits
 

@@ -449,19 +449,25 @@ function suffix(id, c) {
   if (f.tint) t += ' · ' + (f.tint === 'bw' ? tr('r_bw') : tr('r_tint') + ' ' + f.tint);
   return t;
 }
+// Browser storage is shared by every local page: only images of this board and the known words
+// reach the summary, and an idea stays on one line.
+const oneLine = x => String(x || '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim().slice(0, 200);
+const known = (id, refs) => (refs || []).filter(r => byRef[r]);
 function write() {
   const l = [];
   for (const s of S) {
-    const id = s.id, v = E.choice[id], like = E.like[id] || [], asks = v === 'MORE' || E.ideas[id] || like.length;
+    const id = s.id, raw = E.choice[id], v = raw && (WORDS[raw] || byRef[full(id, raw)]) ? raw : undefined;
+    const like = known(id, E.like[id]), idea = oneLine(E.ideas[id]), asks = v === 'MORE' || idea || like.length;
     if (v === 'NONE') l.push(id + ' = ' + tr('r_none'));
-    else if (s.multiple) { if (E.several[id]) l.push(id + ' = ' + (E.several[id].map(r => short(id, r)).join(', ') || tr('r_none'))); }
+    else if (s.multiple) { if (E.several[id]) l.push(id + ' = ' + (known(id, E.several[id]).map(r => short(id, r)).join(', ') || tr('r_none'))); }
     else if (v === 'LATER') l.push(id + ' = ' + tr('r_later'));
     else if (v && v !== 'MORE') { const c = image(id); l.push(id + ' = ' + v + (c ? suffix(id, c) : '')); }
     if (like.length) l.push(id + ' ? ' + tr('r_like') + ' ' + like.map(r => short(id, r)).join(', '));
-    if (E.ideas[id]) l.push(id + ' ? ' + E.ideas[id]);
+    if (idea) l.push(id + ' ? ' + idea);
     else if (v === 'MORE') l.push(id + ' ? ' + tr('r_more'));
     // Refusals only help to steer a new search: without one, they do not go out.
-    if (asks && (E.discarded[id] || []).length) l.push(id + ' x ' + E.discarded[id].map(r => short(id, r)).join(', '));
+    const refused = known(id, E.discarded[id]);
+    if (asks && refused.length) l.push(id + ' x ' + refused.map(r => short(id, r)).join(', '));
   }
   const n = new Date(), loc = lang === 'fr' ? 'fr-FR' : 'en-GB', date = n.toLocaleDateString(loc) + ' ' + n.toLocaleTimeString(loc, {hour: '2-digit', minute: '2-digit'});
   // The header says where these choices come from: pasted into the conversation of another

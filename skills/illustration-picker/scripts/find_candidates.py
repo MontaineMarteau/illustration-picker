@@ -45,11 +45,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from html import unescape
+from html.parser import HTMLParser
+import http.client
 from itertools import zip_longest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import REPO, clean, default_lang, say, setup_console, slug, t, usage_of  # noqa: E402
+from common import REPO, clean, default_lang, say, setup_console, slug, t, usage_of, write_file  # noqa: E402
 from images import image_info  # noqa: E402
 from settings import FORMAT, key  # noqa: E402
 
@@ -88,28 +90,89 @@ def ascii_url(url):
 
 
 MAX_BYTES = 30 * 1024 * 1024  # an image or a page larger than this is not an illustration
-# An SVG can carry a script: harmless in the board, not on a website where it would be published.
-UNSAFE_SVG = re.compile(rb"<script|<foreignobject|javascript:|\son[a-z]+\s*=", re.I)
+DEADLINE = 90  # seconds for one download, whatever the server sends
+PER_PAGE = 60  # images kept from one web page at most
+MAX_PIXELS = 40_000_000
 
 
 class Refused(urllib.error.URLError):
     """An address the tool does not open."""
 
 
+def public(address):
+    """True for an address on the internet; false for this machine, the local network, the
+    carrier range 100.64.0.0/10 and every reserved range, IPv4 hidden in IPv6 included, and the
+    old IPv6 site-local range fec0::/10 that Python still counts as global."""
+    ip = ipaddress.ip_address(str(address).split("%")[0])
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not ip.is_multicast and not (ip.version == 6 and ip.is_site_local)
+
+
 def check_address(url):
     """http or https on the internet only: a web page can point at file:///, at localhost or at
-    a box on the local network, and the tool must not read or call them for it."""
+    a box on the local network, and the tool must not read or call them for it. The address is
+    checked again once connected (see _Checked), since a name can change between the two."""
     p = urllib.parse.urlsplit(url)
     if p.scheme not in ("http", "https") or not p.hostname:
         raise Refused("scheme")
     try:
-        addresses = {a[4][0] for a in socket.getaddrinfo(p.hostname, None)}
-    except (socket.gaierror, UnicodeError):
-        return  # unknown name: the request itself will fail
-    for a in addresses:
-        ip = ipaddress.ip_address(a.split("%")[0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
-            raise Refused("local address")
+        addresses = [socket.inet_ntoa(socket.inet_aton(p.hostname))]  # 127.1, 2130706433, 0x7f000001
+    except (OSError, UnicodeError):
+        try:
+            addresses = [a[4][0] for a in socket.getaddrinfo(p.hostname, None)]
+        except (socket.gaierror, UnicodeError):
+            raise Refused("unknown name")
+    if not all(public(a) for a in addresses):
+        raise Refused("local address")
+
+
+def _proxy_hosts():
+    hosts = set()
+    for kind, value in urllib.request.getproxies().items():
+        if kind != "no":  # NO_PROXY lists addresses reached directly, not a proxy
+            hosts.add(urllib.parse.urlsplit(value if "://" in value else "http://" + value).hostname)
+    return hosts
+
+
+def _check_peer(host, sock):
+    # A connection to the configured proxy reaches a box on the local network by nature: the
+    # first check holds. Any other connection must end on the internet.
+    if host not in _proxy_hosts() and not public(sock.getpeername()[0]):
+        sock.close()
+        raise Refused("local address")
+
+
+class _Checked:
+    """The address checked once connected, before anything is sent, TLS included."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        create = self._create_connection
+
+        def checked(*a, **k):
+            sock = create(*a, **k)
+            _check_peer(self.host, sock)
+            return sock
+        self._create_connection = checked
+
+
+class _HTTP(_Checked, http.client.HTTPConnection):
+    pass
+
+
+class _HTTPS(_Checked, http.client.HTTPSConnection):
+    pass
+
+
+class _HTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_HTTP, req)
+
+
+class _HTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_HTTPS, req, context=self._context)
 
 
 class CheckedRedirect(urllib.request.HTTPRedirectHandler):
@@ -120,14 +183,20 @@ class CheckedRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-urllib.request.install_opener(urllib.request.build_opener(CheckedRedirect))
+urllib.request.install_opener(urllib.request.build_opener(CheckedRedirect, _HTTPHandler, _HTTPSHandler))
 
 
 def read_capped(response):
-    data = response.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
-        raise Refused("too large")
-    return data
+    """The answer, 30 MB and 90 seconds at most: a server can send forever, slowly."""
+    chunks, size, end = [], 0, time.monotonic() + DEADLINE
+    while True:
+        chunk = response.read(65536)
+        if not chunk:
+            return b"".join(chunks)
+        size += len(chunk)
+        if size > MAX_BYTES or time.monotonic() > end:
+            raise Refused("too large or too slow")
+        chunks.append(chunk)
 
 
 def fetch(url, headers=None, binary=False, timeout=25):
@@ -167,25 +236,52 @@ AUTHOR_IN_CAPTION = re.compile(r"(?:\bpar\b|\bby\b|©|\bphotos?\s*:|\bcr[ée]dit
                                r"([A-ZÀ-Ý][^,;()«»\"]{1,58}?)\s*\.?\s*$", re.I)
 
 
-def _img_attribute(name):
-    # Double quotes, single quotes or none (minified HTML). The separator before the
-    # name keeps data-src out of a search for src.
-    return re.compile(r"<img\b[^>]*?[\s\"'/]%s\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'>]+))"
-                      % re.escape(name), re.I)
+class _Page(HTMLParser):
+    """The images of a page, in one pass: src then data-src, and the caption of each image
+    inside a <figure>. A parser, not regular expressions: those took hours on a crafted page."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.src, self.data_src, self.captions, self.figure, self.caption = [], [], {}, None, None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "img":
+            for key, out in (("src", self.src), ("data-src", self.data_src)):
+                if a.get(key):
+                    out.append(a[key])
+                    if self.figure is not None:
+                        self.figure[0].append(a[key])
+        elif tag == "figure":
+            self.figure = ([], [])
+        elif tag == "figcaption" and self.figure is not None:
+            self.caption = self.figure[1]
+
+    def handle_endtag(self, tag):
+        if tag == "figcaption":
+            self.caption = None
+        elif tag == "figure" and self.figure is not None:
+            text = re.sub(r"\s+", " ", " ".join(self.figure[1])).strip()
+            for s in self.figure[0] if text else []:
+                self.captions[s] = text
+            self.figure = None
+
+    def handle_data(self, data):
+        if self.caption is not None:
+            self.caption.append(data)
 
 
-IMG_SRC = (_img_attribute("src"), _img_attribute("data-src"))
+def _parse(html):
+    p = _Page()
+    p.feed(html)
+    p.close()
+    return p
 
 
 def img_srcs(html):
     """Image addresses of an HTML fragment, entities decoded (&amp; becomes &)."""
-    out = []
-    for pattern in IMG_SRC:
-        for m in pattern.finditer(html):
-            raw = next(g for g in m.groups() if g is not None)
-            if raw:
-                out.append(unescape(raw))
-    return out
+    p = _parse(html)
+    return p.src + p.data_src
 
 
 def captions(html):
@@ -194,17 +290,7 @@ def captions(html):
     On an article showing a photographer's work, the page author is the journalist;
     the photographer is named only in the caption.
     """
-    out = {}
-    for fig in re.findall(r"<figure\b.*?</figure>", html, re.I | re.S):
-        cap = re.search(r"<figcaption[^>]*>(.*?)</figcaption>", fig, re.I | re.S)
-        if not cap:
-            continue
-        text = re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", cap.group(1)))).strip()
-        if not text:
-            continue
-        for s in img_srcs(fig):
-            out[s] = text
-    return out
+    return _parse(html).captions
 
 
 def author_from_caption(text):
@@ -224,16 +310,17 @@ def from_pages(urls):
         except Exception as e:
             say(LANG, "page_skipped", err=explain(e), url=page[:70])
             continue
-        title = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
+        title = re.search(r"<title[^>]{0,200}>([^<]{0,500})</title>", html[:200000], re.I)
         title = unescape(re.sub(r"\s+", " ", title.group(1))).strip()[:120] if title else ""
-        author = re.search(r'name=["\']author["\'][^>]+content=["\']([^"\']+)', html, re.I)
+        author = re.search(r'name=["\']author["\'][^>]{0,500}?content=["\']([^"\']+)', html[:200000], re.I)
         author = unescape(author.group(1)) if author else ""
-        caption_of = captions(html)
+        parsed = _parse(html)
+        caption_of = parsed.captions
         srcs = [unescape(m.group(1)) for m in re.finditer(
-            r'property=["\']og:image["\'][^>]+content=["\']([^"\']+)', html, re.I)]
-        srcs += img_srcs(html)
+            r'property=["\']og:image["\'][^>]{0,500}?content=["\']([^"\']+)', html[:200000], re.I)]
+        srcs += parsed.src + parsed.data_src
         seen = set()
-        for s in srcs:
+        for s in srcs[:PER_PAGE * 4]:
             if s.startswith("data:"):
                 continue
             try:
@@ -516,7 +603,7 @@ def interleave(cands):
     return out
 
 
-def collect(cands, folder, keep=24):
+def collect(cands, folder, keep=24, root=None):
     """Download, filter and number the candidates; runs stack, nothing is overwritten."""
     folder.mkdir(parents=True, exist_ok=True)
     kept, seen = [], set()
@@ -536,8 +623,8 @@ def collect(cands, folder, keep=24):
             explain(e)
             continue
         kind, w, h = image_info(data)
-        if not kind or (kind == "svg" and UNSAFE_SVG.search(data)):
-            continue  # an error page, a file that is not an image, an SVG with a script
+        if not kind or kind == "svg" or w * h > MAX_PIXELS:
+            continue  # an error page, not an image, an SVG (it can carry a script), a decompression bomb
         if len(data) < (MIN_BYTES_SVG if kind == "svg" else MIN_BYTES_DRAWING if c.get("kind") == "drawing" else MIN_BYTES):
             continue
         digest = hashlib.md5(data).hexdigest()
@@ -545,8 +632,6 @@ def collect(cands, folder, keep=24):
             continue
         # An xkcd strip is small and often very long: it would fail the thresholds.
         strip = c["source"] == "xkcd"
-        if kind == "svg" and w and h and (max(w, h) < 200 or w / h > 4 or h / w > 3):
-            continue  # a wordmark or an icon drawn in SVG, not an illustration
         if kind != "svg":
             if w < (280 if strip else MIN_WIDTH):
                 continue
@@ -556,7 +641,7 @@ def collect(cands, folder, keep=24):
         seen.add(digest)
         n += 1
         name = "%02d-%s.%s" % (n, c["source"], kind)
-        (folder / name).write_bytes(data)
+        write_file(folder / name, data, root or folder)
         c = dict({k: clean(v, 300) if isinstance(v, str) and k != "url" else v for k, v in c.items()},
                  file=name, width=w, height=h, bytes=len(data))
         c["usage"] = usage_of(c)
@@ -577,10 +662,10 @@ def gather(dest, slot, cands, what="", concept="", keep=24):
     if concept:
         cands = [dict(c, concept=concept) for c in cands]
     say(LANG, "downloading", slot=slot, n=len(cands))
-    kept = collect(interleave(cands), base / name, keep)
+    kept = collect(interleave(cands), base / name, keep, root=dest)
     record = dict(old, slot=slot, what=what or old.get("what", ""), recommended=old.get("recommended", []),
                   candidates=old.get("candidates", []) + kept)
-    FORMAT.write_record(path, record)
+    FORMAT.write_record(path, record, dest)
     say(LANG, "added", n=len(kept), total=len(record["candidates"]), file=path)
     return kept
 
