@@ -42,9 +42,13 @@ In an older version, two commands:
 
 In the Claude desktop app, plugins are added from the **+** button, then **Add plugins** ([Anthropic documentation](https://code.claude.com/docs/en/plugins/install)).
 
+### Update
+
+Version 2.0.0 replaces the choice board; what changed is in [CHANGELOG.md](CHANGELOG.md). In Claude Code, run `/plugin marketplace update illustration-picker`, then `/reload-plugins`. Updates are not automatic for a marketplace you added yourself: turn them on in `/plugin`, Marketplaces tab. To stay on a version, add the marketplace with its tag: `/plugin marketplace add MontaineMarteau/illustration-picker#v1.0.0`.
+
 ### Other agents (Agent Skills format)
 
-The folder `skills/illustration-picker` follows the [Agent Skills](https://agentskills.io) format. Copy it into the skills folder of your agent:
+The folder `skills/illustration-picker` follows the [Agent Skills](https://agentskills.io) format. Copy it into the skills folder of your agent, and copy it again to update:
 
 | Agent | Folder for you | Folder for one project | Tested |
 |---|---|---|---|
@@ -99,7 +103,7 @@ The search words go to the sources you use, and the images are downloaded from t
 
 ## Limits
 
-This is the December 2026 version, shared as it is. The scripts depend on public APIs that change: two of them changed between October and December 2026. If a source stops answering, the others go on, and `python find_candidates.py --sources` says which sources are open.
+Version 2.0.0, December 2026, shared as it is. The scripts depend on public APIs that change: two of them changed between October and December 2026. If a source stops answering, the others go on, and `python find_candidates.py --sources` says which sources are open.
 
 Tests: `python -m unittest discover -s tests`. The tests of the page need `pip install playwright pillow python-pptx` and `playwright install chromium`, and are skipped without them. `NETWORK=1` adds the real calls to the sources.
 

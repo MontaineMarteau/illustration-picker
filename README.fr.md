@@ -42,9 +42,13 @@ Dans une version plus ancienne, deux commandes :
 
 Dans l'application Claude pour ordinateur, un plugin s'ajoute par le bouton **+**, puis **Add plugins** ([documentation d'Anthropic](https://code.claude.com/docs/en/plugins/install)).
 
+### Mettre à jour
+
+La version 2.0.0 remplace la planche de choix ; le détail est dans [CHANGELOG.md](CHANGELOG.md) (en anglais). Dans Claude Code, lancez `/plugin marketplace update illustration-picker`, puis `/reload-plugins`. Les mises à jour ne sont pas automatiques pour une marketplace ajoutée par vous : activez-les dans `/plugin`, onglet Marketplaces. Pour rester sur une version, ajoutez la marketplace avec son numéro : `/plugin marketplace add MontaineMarteau/illustration-picker#v1.0.0`.
+
 ### Autres agents (format Agent Skills)
 
-Le dossier `skills/illustration-picker` suit le format [Agent Skills](https://agentskills.io). Copiez-le dans le dossier de skills de votre agent :
+Le dossier `skills/illustration-picker` suit le format [Agent Skills](https://agentskills.io). Copiez-le dans le dossier de skills de votre agent, et copiez-le à nouveau pour mettre à jour :
 
 | Agent | Dossier pour vous | Dossier pour un projet | Testé |
 |---|---|---|---|
@@ -99,7 +103,7 @@ Les mots de la recherche partent vers les sources utilisées, et les images en s
 
 ## Limites
 
-Version de décembre 2026, partagée en l'état. Les scripts dépendent d'API publiques qui changent : deux d'entre elles ont changé entre octobre et décembre 2026. Si une source ne répond plus, les autres continuent, et `python find_candidates.py --sources` indique les sources ouvertes.
+Version 2.0.0, décembre 2026, partagée en l'état. Les scripts dépendent d'API publiques qui changent : deux d'entre elles ont changé entre octobre et décembre 2026. Si une source ne répond plus, les autres continuent, et `python find_candidates.py --sources` indique les sources ouvertes.
 
 Tests : `python -m unittest discover -s tests`. Ceux de la page demandent `pip install playwright pillow python-pptx` et `playwright install chromium`, et sont sautés sans eux. `NETWORK=1` ajoute les vrais appels aux sources.
 
