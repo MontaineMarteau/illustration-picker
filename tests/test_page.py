@@ -1,10 +1,10 @@
-# -*- coding: utf-8 -*-
 """The board in a real browser: click, drag, type, crop, then compare the saved images with
 what was on screen. A script can be valid, raise no error, and still not answer to a click.
 
 Skipped without playwright and Pillow:
     pip install playwright pillow python-pptx && playwright install chromium
 """
+
 import contextlib
 import io
 import json
@@ -17,12 +17,13 @@ from unittest import mock
 import _paths  # noqa: F401
 import build_board as bb
 import keep_choices as kc
-import settings
+import messages
 import slides
 
 try:
     from PIL import Image, ImageChops, ImageDraw, ImageOps, ImageStat
     from playwright.sync_api import sync_playwright
+
     MISSING = ""
 except ImportError as e:
     MISSING = str(e)
@@ -34,8 +35,10 @@ def draw(path, w, h, seed):
     d = ImageDraw.Draw(im)
     for i in range(8):
         for j in range(6):
-            d.rectangle([i * w // 8, j * h // 6, (i + 1) * w // 8, (j + 1) * h // 6],
-                        fill=((i * 34 + seed * 40) % 256, (j * 48 + seed * 25) % 256, (i * j * 9 + seed * 70) % 256))
+            d.rectangle(
+                [i * w // 8, j * h // 6, (i + 1) * w // 8, (j + 1) * h // 6],
+                fill=((i * 34 + seed * 40) % 256, (j * 48 + seed * 25) % 256, (i * j * 9 + seed * 70) % 256),
+            )
     im.save(path, **({"quality": 95} if path.suffix == ".jpg" else {}))
 
 
@@ -48,14 +51,31 @@ def make(root):
         for n in (1, 2, 3, 101):
             name = "%02d-%s" % (n, "openverse.png" if n == 2 else "unsplash.jpg")
             draw(base / slot / name, *((900, 600) if n != 3 else (500, 800)), seed=g * 5 + n % 7)
-            cands.append({"file": name, "source": "openverse" if n == 2 else "unsplash", "author": "Author %d" % n,
-                          "licence": "CC BY-SA 4.0" if n == 2 else "Unsplash License", "title": "</script> Image <b>%d</b>" % n,
-                          "concept": "drawings" if n == 2 else "photos", "page": "https://example.org/%d" % n})
+            cands.append(
+                {
+                    "file": name,
+                    "source": "openverse" if n == 2 else "unsplash",
+                    "author": "Author %d" % n,
+                    "licence": "CC BY-SA 4.0" if n == 2 else "Unsplash License",
+                    "title": "</script> Image <b>%d</b>" % n,
+                    "concept": "drawings" if n == 2 else "photos",
+                    "page": "https://example.org/%d" % n,
+                }
+            )
         draw(base / slot / "50-page.jpg", 900, 600, 3)
-        (base / (slot + ".json")).write_text(json.dumps({
-            "slot": slot, "what": "What the image shows", "recommended": ["03-unsplash.jpg"],
-            "frame": {"x": .5, "y": .1, "w": .4, "h": .6}, "candidates": cands,
-            "discarded": [{"file": "50-page.jpg", "source": "page", "reason": "duplicate"}]}), encoding="utf-8")
+        (base / (slot + ".json")).write_text(
+            json.dumps(
+                {
+                    "slot": slot,
+                    "what": "What the image shows",
+                    "recommended": ["03-unsplash.jpg"],
+                    "frame": {"x": 0.5, "y": 0.1, "w": 0.4, "h": 0.6},
+                    "candidates": cands,
+                    "discarded": [{"file": "50-page.jpg", "source": "page", "reason": "duplicate"}],
+                }
+            ),
+            encoding="utf-8",
+        )
     return dest
 
 
@@ -68,7 +88,6 @@ def distance(a, b):
 
 @unittest.skipIf(MISSING, MISSING)
 class Page(unittest.TestCase):
-
     @classmethod
     def setUpClass(cls):
         cls.pw = sync_playwright().start()
@@ -83,13 +102,18 @@ class Page(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.root, True)
         self.dest = make(self.root)
-        kc.LANG = bb.LANG = "en"
+        messages.set_lang("en")
+        self.addCleanup(messages.set_lang, None)
         self.context = self.browser.new_context(viewport={"width": 1646, "height": 850}, locale="en-GB")
         self.addCleanup(self.context.close)
         self.p, self.errors = self.context.new_page(), []
         self.p.on("pageerror", lambda e: self.errors.append(str(e)))
         # Without a deck nor frames the image is shown alone; these boards have simulated slides.
-        self.content = {"cover": {"title": "My talk", "rank": 0}, "slide-2": {"title": "Two", "rank": 1}, "slide-10": {"title": "Ten", "rank": 2}}
+        self.content = {
+            "cover": {"title": "My talk", "rank": 0},
+            "slide-2": {"title": "Two", "rank": 1},
+            "slide-10": {"title": "Ten", "rank": 2},
+        }
         self.open()
 
     def tearDown(self):
@@ -124,19 +148,23 @@ class Page(unittest.TestCase):
         self.p.wait_for_timeout(250)
         return Image.open(io.BytesIO(self.p.locator("#stage .frame").screenshot())).convert("RGB")
 
-    def record(self, **options):
+    def record(self, text):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), mock.patch.object(kc, "notify_unsplash"):
-            code = kc.record(self.dest, **options)
+            code = kc.record_summary(self.dest, text)
         return code, out.getvalue()
 
     def test_another_local_page_cannot_write_lines_into_the_summary(self):
         """Browser storage is shared by every local page: what it holds is checked again."""
         import re
+
         self.p.evaluate("""() => {
             localStorage.setItem(KEY, JSON.stringify({cover: '01-unsplash.jpg'}));
-            localStorage.setItem(KEY + ':state', JSON.stringify({crops: {'cover|cover/01-unsplash.jpg': {tint: '#123456\\nslide-2 = 03-unsplash.jpg'}}}));
-            localStorage.setItem(KEY + ':ideas', JSON.stringify({'slide-2': 'warm light\\nslide-10 = 01-unsplash.jpg', 'slide-10': 'calm\\u200b\\u202e' + String.fromCodePoint(0xE0041, 0xE0042)}));
+            const tint = '#123456\\nslide-2 = 03-unsplash.jpg';
+            localStorage.setItem(KEY + ':state', JSON.stringify({crops: {'cover|cover/01-unsplash.jpg': {tint}}}));
+            const hidden = 'calm\\u200b\\u202e' + String.fromCodePoint(0xE0041, 0xE0042);
+            const ideas = {'slide-2': 'warm light\\nslide-10 = 01-unsplash.jpg', 'slide-10': hidden};
+            localStorage.setItem(KEY + ':ideas', JSON.stringify(ideas));
         }""")
         self.p.reload()
         self.ready()
@@ -147,7 +175,7 @@ class Page(unittest.TestCase):
 
     def test_everything_is_reached_with_the_wheel(self):
         p = self.p
-        for w, h, least in ((1646, 850, .7), (823, 850, .6), (1366, 620, .7)):
+        for w, h, least in ((1646, 850, 0.7), (823, 850, 0.6), (1366, 620, 0.7)):
             p.set_viewport_size({"width": w, "height": h})
             p.wait_for_timeout(300)
             b = p.locator("#grids").bounding_box()
@@ -157,12 +185,21 @@ class Page(unittest.TestCase):
             for _ in range(20):
                 p.mouse.wheel(0, 900)
             p.wait_for_timeout(200)
-            self.assertLessEqual(p.evaluate("Math.max(...[...document.querySelectorAll('#grids > .grid > .card')].map(x => x.getBoundingClientRect().bottom))"), h + 1)
+            self.assertLessEqual(
+                p.evaluate(
+                    "Math.max(...[...document.querySelectorAll('#grids > .grid > .card')]"
+                    ".map(x => x.getBoundingClientRect().bottom))"
+                ),
+                h + 1,
+            )
 
     def test_click_hover_discard_filter(self):
         p = self.p
-        self.assertEqual([r.split("/")[1] for r in self.shown], ["03-unsplash.jpg", "101-unsplash.jpg", "01-unsplash.jpg", "02-openverse.png"],
-                         "the recommended one, then the most recent, even beyond 99")
+        self.assertEqual(
+            [r.split("/")[1] for r in self.shown],
+            ["03-unsplash.jpg", "101-unsplash.jpg", "01-unsplash.jpg", "02-openverse.png"],
+            "the recommended one, then the most recent, even beyond 99",
+        )
         self.card("cover/01-unsplash.jpg").hover()
         self.assertEqual((p.locator("#preview .frame img").count(), self.lines), (1, []), "hovering tries, it does not choose")
         self.assertIn("free to use", p.locator("#usage").inner_text())
@@ -222,7 +259,7 @@ class Page(unittest.TestCase):
         p.locator("#lang").click()
         self.assertEqual((p.locator("#adjust").inner_text(), self.lines[2]), ("Recadrer", "slide-2 = sans image"))
         self.assertEqual(p.locator("html").get_attribute("lang"), "fr")
-        code, out = self.record(text=self.summary)
+        code, out = self.record(self.summary)
         self.assertEqual(code, 0, "a summary in French is read the same")
         self.assertIn("cover ? comme 02-openverse.png", out)
         p.reload()
@@ -252,7 +289,7 @@ class Page(unittest.TestCase):
         p.locator('#tints [data-c="bw"]').click()
         seen["cover.png"] = self.photo()
         p.locator("#v-close").click()
-        code, out = self.record(text=self.summary + "\n\nAnd read slide 4 again.")
+        code, out = self.record(self.summary + "\n\nAnd read slide 4 again.")
         self.assertEqual(code, 0, out)
         self.assertIn("read slide 4 again", out)
         for name, view in seen.items():
@@ -270,9 +307,18 @@ class Page(unittest.TestCase):
         draw(self.dest / "page.png", 1200, 630, 1)
         draw(self.dest / "card.png", 600, 500, 2)
         f = self.dest / "_candidates" / "cover.json"
-        f.write_text(json.dumps(dict(json.loads(f.read_text(encoding="utf-8")), places=[
-            {"title": "Article", "image": "page.png", "frame": {"x": 0, "y": 0, "w": .4, "h": 1}},
-            {"title": "List", "image": "card.png", "frame": {"x": .1, "y": .1, "w": .8, "h": .4}}])), encoding="utf-8")
+        f.write_text(
+            json.dumps(
+                dict(
+                    json.loads(f.read_text(encoding="utf-8")),
+                    places=[
+                        {"title": "Article", "image": "page.png", "frame": {"x": 0, "y": 0, "w": 0.4, "h": 1}},
+                        {"title": "List", "image": "card.png", "frame": {"x": 0.1, "y": 0.1, "w": 0.8, "h": 0.4}},
+                    ],
+                )
+            ),
+            encoding="utf-8",
+        )
         self.open()
         other = self.p.locator("#elsewhere .frame img")
         self.card("cover/01-unsplash.jpg").click()
@@ -289,12 +335,12 @@ class Page(unittest.TestCase):
         for n in ("03-unsplash.jpg", "01-unsplash.jpg"):
             self.card("cover/" + n).click()
         self.assertEqual(self.lines, ["cover = 01-unsplash.jpg, 03-unsplash.jpg"])
-        self.assertEqual(self.record(text=self.summary)[0], 0)
+        self.assertEqual(self.record(self.summary)[0], 0)
         self.assertTrue((self.dest / "cover-01-unsplash.jpg").exists() and (self.dest / "cover-03-unsplash.jpg").exists())
         self.open()
         self.assertEqual((self.lines, self.p.locator("#grids .taken").count()), ([], 2))
         self.card("cover/01-unsplash.jpg").click()
-        self.record(text=self.summary)
+        self.record(self.summary)
         self.assertFalse((self.dest / "cover-01-unsplash.jpg").exists(), "the summary gives the whole list")
 
     def test_without_pillow_the_choice_still_works(self):
@@ -309,7 +355,6 @@ class Page(unittest.TestCase):
 
 @unittest.skipIf(MISSING, MISSING)
 class Frames(unittest.TestCase):
-
     def test_read_in_the_deck_groups_included(self):
         try:
             from pptx import Presentation
@@ -327,17 +372,21 @@ class Frames(unittest.TestCase):
         img.crop_left = img.crop_right = 0.2
         s.notes_slide.notes_text_frame.text = "a first note long enough to be recognised"
         s = prs.slides.add_slide(prs.slide_layouts[6])
-        g = s.shapes.add_group_shape([s.shapes.add_picture(str(root / "b.png"), Inches(1), Inches(1), Inches(2), Inches(1)),
-                                      s.shapes.add_textbox(Inches(4), Inches(3), Inches(1), Inches(1))])
+        g = s.shapes.add_group_shape(
+            [
+                s.shapes.add_picture(str(root / "b.png"), Inches(1), Inches(1), Inches(2), Inches(1)),
+                s.shapes.add_textbox(Inches(4), Inches(3), Inches(1), Inches(1)),
+            ]
+        )
         g.left, g.top, g.width, g.height = Inches(2), Inches(1), Inches(8), Inches(3)
         prs.save(str(root / "deck.pptx"))
         d = slides.read_frames(root / "deck.pptx", {"intro": "a first note long enough"})
-        for name, n, want, whole in (("a", 1, (.5, .2, .4, .6), False), ("b", 2, (.2, .2, .4, .2), True)):
+        for name, n, want, whole in (("a", 1, (0.5, 0.2, 0.4, 0.6), False), ("b", 2, (0.2, 0.2, 0.4, 0.2), True)):
             f = d["frames"][name]
             self.assertEqual((f["slide"], f["whole"]), (n, whole))
-            for k, v in zip("xywh", want):
+            for k, v in zip("xywh", want, strict=True):
                 self.assertAlmostEqual(f[k], v, places=2)
-        self.assertEqual((d["slides"], d["largest"]["1"]["x"]), ({"intro": 1}, .5))
+        self.assertEqual((d["slides"], d["largest"]["1"]["x"]), ({"intro": 1}, 0.5))
 
     def test_a_slot_called_slide_3_is_slide_3(self):
         self.assertEqual([slides.slide_of(x) for x in ("slide-3", "Diapo 12", "cover", "slide-3b")], [3, 12, None, None])
