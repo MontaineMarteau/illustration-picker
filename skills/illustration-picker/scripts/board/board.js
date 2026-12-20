@@ -29,7 +29,15 @@ for (const s of S) {
 
 // ---------- browser memory ----------
 // The key follows the folder of the board: two boards of one project must not mix their choices.
+// It is a fingerprint of the folder: every local page can list the keys. A board built before
+// kept its choices under the folder's path: they move to the new key once.
 const KEY = 'illustration-picker:' + D.key;
+for (const s of ['', ':ideas', ':seen', ':state', ':lang']) {
+  try {
+    const old = 'illustration-picker:' + D.oldKey + s, v = localStorage.getItem(old);
+    if (v !== null) { if (localStorage.getItem(KEY + s) === null) localStorage.setItem(KEY + s, v); localStorage.removeItem(old); }
+  } catch (e) {}
+}
 function load(suffix, dflt) {
   try { const raw = localStorage.getItem(KEY + suffix); return raw === null ? dflt : JSON.parse(raw); }
   catch (e) { return dflt; }
@@ -446,15 +454,16 @@ function suffix(id, c) {
   let t = '';
   if (f.whole) { if (s.frame && !s.frame.whole) t += ' · ' + tr('r_whole'); }
   else if (moved(id, c) || office || E.formats[id]) t += ' · ' + tr('r_crop') + ' ' + [f.l, f.t, f.w, f.h].map(number).join(' ');
-  if (f.tint) t += ' · ' + (f.tint === 'bw' ? tr('r_bw') : tr('r_tint') + ' ' + f.tint);
+  if (f.tint && tintOk(f.tint)) t += ' · ' + (f.tint === 'bw' ? tr('r_bw') : tr('r_tint') + ' ' + f.tint);
   return t;
 }
-// Browser storage is shared by every local page: only images of this board and the known words
-// reach the summary, and an idea stays on one line.
 // Thumbnails live in a cache on this computer: elsewhere, or once the cache is emptied, the
 // original is shown instead.
 const thumb = (i, c) => { i.onerror = () => { i.onerror = null; i.src = c.src; }; i.src = c.mini; };
-const oneLine = x => String(x || '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim().slice(0, 1000);
+// Browser storage is shared by every local page: only images of this board and the known words
+// reach the summary, and every line of it stays one line, whatever was stored.
+const flat = x => String(x || '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ');
+const oneLine = x => flat(x).trim().slice(0, 1000);
 const known = (id, refs) => (refs || []).filter(r => byRef[r]);
 function write() {
   const l = [];
@@ -475,7 +484,7 @@ function write() {
   const n = new Date(), loc = lang === 'fr' ? 'fr-FR' : 'en-GB', date = n.toLocaleDateString(loc) + ' ' + n.toLocaleTimeString(loc, {hour: '2-digit', minute: '2-digit'});
   // The header says where these choices come from: pasted into the conversation of another
   // project, they would be applied to the wrong images.
-  $('#summary').value = l.length ? ['# ' + tr('r_board') + ' ' + D.board + ' — ' + D.title, '# ' + tr('r_folder') + ' ' + D.folder + ' · ' + date].concat(l).join('\n') : '';
+  $('#summary').value = l.length ? ['# ' + tr('r_board') + ' ' + D.board + ' — ' + D.title, '# ' + tr('r_folder') + ' ' + D.folder + ' · ' + date].concat(l).map(flat).join('\n') : '';
   const touched = S.filter(s => E.choice[s.id] || E.several[s.id] || E.ideas[s.id] || (E.like[s.id] || []).length).length;
   $('#copy').disabled = !l.length;
   $('#copy').textContent = tr(innerWidth < 1100 ? 'copy_short' : 'copy') + (touched ? ' (' + touched + ')' : '');

@@ -56,13 +56,13 @@ Le dossier `skills/illustration-picker` suit le format [Agent Skills](https://ag
 | GitHub Copilot | `~/.copilot/skills/` | `.github/skills/` | non |
 | Cursor | | `.cursor/skills/` | non |
 
-Codex lance les commandes dans un bac à sable sans accès réseau par défaut, et les scripts en ont besoin pour joindre les sources d'images. Ouvrez-le dans `~/.codex/config.toml` (`[sandbox_workspace_write]`, `network_access = true`), ou acceptez la commande quand Codex le demande.
+Codex lance les commandes dans un bac à sable sans accès réseau par défaut, et les scripts en ont besoin pour joindre les sources d'images. Acceptez la commande quand Codex le demande ; `network_access = true` dans `~/.codex/config.toml` (`[sandbox_workspace_write]`) fonctionne aussi, mais ouvre le réseau à toutes les commandes de toutes les sessions.
 
 ### Prérequis
 
 - **Python 3.10 ou plus récent**. La recherche, la planche et les crédits ne demandent aucun autre paquet. Vérification : `python3 --version` (Mac, Linux) ou `py -3 --version` (Windows). Installation : [python.org](https://www.python.org/downloads/), ou `winget install Python.Python.3.12` sous Windows, ou `brew install python` sur Mac. Sur un Mac avec le Python de python.org, lancez une fois *Install Certificates.command*, dans le dossier Python des Applications.
-- **Facultatif, recadrage et couleurs** : `pip install pillow`. Sans lui, la planche les masque.
-- **Facultatif, vos vraies slides** : PowerPoint sous Windows, et `pip install pillow python-pptx pywin32`. Une copie du deck est exportée ; le vôtre n'est jamais ouvert.
+- **Facultatif, recadrage et couleurs** : `pip install -U pillow` (10.3 ou plus récent). Sans lui, la planche les masque.
+- **Facultatif, vos vraies slides** : PowerPoint sous Windows, et `pip install -U pillow python-pptx pywin32`. Une copie du deck est exportée ; le vôtre n'est jamais ouvert.
 ### Clés (facultatif)
 
 Cinq sources fonctionnent sans clé : les pages web, Wikimedia Commons, Openverse, les musées et xkcd. Deux demandent votre propre clé, gratuite :
@@ -76,7 +76,7 @@ Cinq sources fonctionnent sans clé : les pages web, Wikimedia Commons, Openvers
 {"keys": {"unsplash": "votre Access Key", "pixabay": "votre clé"}}
 ```
 
-Ne collez jamais une clé dans la conversation avec votre agent. Les variables d'environnement `UNSPLASH_ACCESS_KEY` et `PIXABAY_API_KEY` fonctionnent aussi. `python find_candidates.py --sources` indique les sources ouvertes.
+Sur Mac ou Linux, `chmod 600 ~/.illustration-picker.json` réserve le fichier à vous seul. Ne collez jamais une clé dans la conversation avec votre agent. Les variables d'environnement `UNSPLASH_ACCESS_KEY` et `PIXABAY_API_KEY` fonctionnent aussi. `python find_candidates.py --sources` indique les sources ouvertes.
 
 ### Réglages
 
@@ -87,6 +87,10 @@ Aucun n'est nécessaire. Pour ajouter vos couleurs, ou garder toujours la même 
 ```
 
 Les autres réglages sont listés en tête de `scripts/settings.py`.
+
+### Proxy
+
+Sur un réseau d'entreprise ou d'hôpital où seul le proxy connaît les adresses extérieures, les sources intégrées fonctionnent telles quelles. Les pages web et les images d'Openverse demandent `"trust_proxy": true` dans le fichier de réglages : un nom que votre ordinateur ne peut pas vérifier part alors au proxy, et ce sont ses règles qui décident de ce qui est joignable, machines internes de l'entreprise comprises.
 
 ## Licences des images
 
@@ -101,7 +105,7 @@ Les images des pages web sont les plus utiles pour une notion qui a un gabarit o
 
 ## Ce qui sort de votre ordinateur
 
-Les mots de la recherche partent vers les sources utilisées, et les images en sont téléchargées : `commons.wikimedia.org`, `upload.wikimedia.org`, `thumb.wikimedia.org`, `api.openverse.org` et les hébergeurs d'images qu'il indique (comme `live.staticflickr.com`), `collectionapi.metmuseum.org`, `images.metmuseum.org`, `api.artic.edu`, `www.artic.edu`, `www.explainxkcd.com`, `xkcd.com`, `imgs.xkcd.com`, `api.unsplash.com`, `images.unsplash.com`, `pixabay.com`, les pages web données à la recherche, et les serveurs où sont rangées leurs images (redirections comprises) ; seules des adresses sur internet sont ouvertes, jamais votre ordinateur ni votre réseau local. Rien d'autre : ni compte, ni statistiques. Le plugin n'a ni hook ni serveur ; il lance trois scripts Python quand l'agent les appelle.
+Les mots de la recherche partent vers les sources utilisées, et les images en sont téléchargées : `commons.wikimedia.org`, `upload.wikimedia.org`, `thumb.wikimedia.org`, `api.openverse.org` et les hébergeurs d'images qu'il indique (comme `live.staticflickr.com`), `collectionapi.metmuseum.org`, `images.metmuseum.org`, `api.artic.edu`, `www.artic.edu`, `www.explainxkcd.com`, `xkcd.com`, `imgs.xkcd.com`, `api.unsplash.com`, `images.unsplash.com`, `pixabay.com`, les pages web données à la recherche, et les serveurs où sont rangées leurs images (redirections comprises) ; seules des adresses sur internet sont ouvertes, jamais votre ordinateur ni votre réseau local. Derrière un proxy, c'est lui qui a le dernier mot sur l'adresse. Rien d'autre : ni compte, ni statistiques. Le plugin n'a ni hook ni serveur ; il lance trois scripts Python quand l'agent les appelle.
 
 ## Fichiers produits
 

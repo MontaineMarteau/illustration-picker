@@ -15,7 +15,6 @@ redone only when the deck changes.
 """
 import json
 import re
-import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -106,6 +105,30 @@ def export_with_powerpoint(deck, folder):
             pass
 
 
+def safe_copy(deck, copy):
+    """Copy the deck for PowerPoint without what it would fetch from elsewhere when opening it:
+    a picture, a video or an object linked to a web address or a network share (which sends the
+    Windows password hash). Their target becomes a file that does not exist; hyperlinks stay, they
+    are only followed on a click. A deck with macros, whatever its name, is refused."""
+    import zipfile
+    with zipfile.ZipFile(deck) as z:
+        if "macroEnabled" in z.read("[Content_Types].xml").decode("utf-8", "replace"):
+            raise RuntimeError("deck with macros")
+        with zipfile.ZipFile(copy, "w", zipfile.ZIP_DEFLATED) as out:
+            for item in z.infolist():
+                data = z.read(item)
+                if item.filename.endswith(".rels"):
+                    data = re.sub(rb"<Relationship\b[^>]*>", _local, data)
+                out.writestr(item, data)
+
+
+def _local(m):
+    rel = m.group(0)
+    if b'TargetMode="External"' not in rel or re.search(rb'Type="[^"]*/hyperlink"', rel):
+        return rel
+    return re.sub(rb'Target="[^"]*"', b'Target="missing"', rel)
+
+
 def export(deck, target, exporter=export_with_powerpoint):
     import io
     from images import pil
@@ -114,13 +137,13 @@ def export(deck, target, exporter=export_with_powerpoint):
     with tempfile.TemporaryDirectory(prefix="board-slides-", ignore_cleanup_errors=True) as tmp:
         copy, raw = Path(tmp) / "deck.pptx", Path(tmp) / "png"
         raw.mkdir()
-        shutil.copy2(deck, copy)
+        safe_copy(deck, copy)
         exporter(copy, raw)
         pngs = sorted(raw.glob("*.png"), key=lambda p: int(re.sub(r"\D", "", p.stem) or 0))
         if not pngs:
             raise RuntimeError("no slide exported")
         for i, p in enumerate(pngs, 1):
-            with Image.open(p) as im:
+            with Image.open(p, formats=["PNG"]) as im:
                 im = im.convert("RGB")
                 im.thumbnail((WIDTH, WIDTH))
                 out = io.BytesIO()

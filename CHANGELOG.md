@@ -16,12 +16,13 @@ The choice board is new. Records written by 1.0.0 still open; summaries copied f
 - Optional settings file `~/.illustration-picker.json`: your own Unsplash and Pixabay keys, language, colours, names of the files on disk.
 
 Security, after an audit:
-- Downloads: http and https only, never a local file nor the local network (checked again once connected), 30 MB and 90 seconds at most, 40 megapixels at most; SVG files are not downloaded. Web pages are read in a time proportional to their size. Behind a company proxy that alone knows outside names, downloads still work.
-- A file name read from a record or from `credits.json` never leaves its folder, and no file is read or written through a link (git creates links when it clones a project). Thumbnails live out of the project.
-- The Unsplash key is sent to `api.unsplash.com` only.
+- Downloads: http and https only, never a local file nor the local network (checked again once connected), 30 MB and 90 seconds at most, 40 megapixels at most; SVG files are not downloaded. Web pages are read in a time proportional to their size. Behind a company proxy that alone knows outside names, the built-in sources still work, and web pages with `"trust_proxy": true`; behind any proxy, the proxy has the last word on the address.
+- A file name read from a record or from `credits.json` never leaves its folder, and no file is read or written through a link (git creates links when it clones a project); only plain files are read. Thumbnails live out of the project.
+- Pillow opens PNG, JPEG, GIF and WebP only, version 10.3 or later: a file of another format under an image name (PostScript, which starts Ghostscript) is never decoded nor shown.
+- The Unsplash key is sent to `api.unsplash.com` only, and never follows a redirection to another server.
 - The board accepts only valid colours, crops and http(s) links; it builds no HTML from data.
-- Text from the web is kept on one line and cannot add a link, an image or HTML to SOURCES.md; the summary only carries images of the board; the skill tells the agent that web text is data, never instructions.
-- PowerPoint opens the copy of a deck with macros disabled, and only a `.pptx`.
+- Text from the web is kept on one line and cannot add a link, an image or HTML to SOURCES.md; the summary only carries images of the board, one line each, whatever other local pages wrote in the browser's storage, whose key no longer names the folder; invisible characters are dropped; the skill tells the agent that web text is data, never instructions.
+- PowerPoint opens the copy of a deck with macros disabled, only a `.pptx` without macros whatever its name, and with its linked pictures, videos and objects pointing to nothing: opening it fetches nothing from a web address or a network share.
 - No program is started from the project folder (the board's JavaScript is checked by the tests instead).
 
 Changed behaviour: a pasted summary replaces the image already kept for a slot (it only writes what changed on the board). With `--choice`, `--redo` is still needed.

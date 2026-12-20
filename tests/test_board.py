@@ -24,7 +24,7 @@ def make_board(tmp, credits=None):
     for slot, files in (("slide-1", ("01-commons.jpg", "02-page.png", "03-page.png")), ("cover", ("01-met.jpg",))):
         (base / slot).mkdir(parents=True)
         for f in files:
-            (base / slot / f).write_bytes(b"x")
+            (base / slot / f).write_bytes(png(1600, 1000) if f == "01-commons.jpg" else png(4, 4))
     (base / "slide-1.json").write_text(json.dumps({
         "slot": "slide-1", "what": "Survivors <b>only</b>", "recommended": ["02-page.png"],
         "candidates": [

@@ -258,5 +258,127 @@ class Content(unittest.TestCase):
         self.assertEqual(cells["page"], "")
 
 
+class ThirdAudit(unittest.TestCase):
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def test_a_file_of_another_format_under_an_image_name_is_never_decoded(self):
+        import images
+        dest = project(self.root)
+        eps = b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 900 600\nshowpage\n"
+        (dest / "_candidates" / "slide-1" / "01-unsplash.png").write_bytes(eps)
+        self.assertFalse(images.thumbnail(dest / "_candidates" / "slide-1" / "01-unsplash.png", self.root / "t.jpg", self.root))
+        with contextlib.redirect_stdout(io.StringIO()):
+            page = bb.build(dest)[0]
+        self.assertNotIn("01-unsplash.png", page.read_text(encoding="utf-8") if page else "")
+        with self.assertRaises(OSError):
+            images.save_copy(dest / "_candidates" / "slide-1" / "01-unsplash.png", dest / "x.png", dest)
+
+    def test_behind_a_proxy_a_page_needs_trust_proxy(self):
+        import socket
+        import urllib.request
+
+        def no_dns(*a, **k):
+            raise socket.gaierror("no DNS")
+        with mock.patch.object(socket, "getaddrinfo", no_dns), \
+                mock.patch.object(urllib.request, "getproxies", lambda: {"http": "http://proxy.corp:8080"}), \
+                mock.patch.object(urllib.request, "proxy_bypass", lambda host: False):
+            for url in ("http://10.0.0.5.nip.io/x", "http://printer.internal/x", "http://evil-wikimedia.org/x"):
+                with self.assertRaises(fc.Refused, msg=url):
+                    fc.check_address(url)
+            fc.check_address("http://upload.wikimedia.org/x")
+            with mock.patch.dict(fc.SETTINGS, {"trust_proxy": True}):
+                fc.check_address("http://printer.internal/x")
+                with self.assertRaises(fc.Refused):
+                    fc.check_address("http://10.0.0.5/x")
+
+    def test_no_file_of_the_project_is_read_through_a_link(self):
+        from common import read_file
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "summary.txt").write_text("cover = 01-x.png\nSECRET")
+        dest = self.root / "talk"
+        dest.mkdir()
+        link(outside, dest / "_candidates")
+        with self.assertRaises(OSError):
+            read_file(dest / "_candidates" / "summary.txt", dest)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                kc.main(["--dest", str(dest)])
+            except (OSError, SystemExit):
+                pass
+        self.assertNotIn("SECRET", out.getvalue())
+        (dest / "big.txt").write_bytes(b"x" * 100)
+        with self.assertRaises(OSError):
+            read_file(dest / "big.txt", dest, limit=10)
+
+    def test_the_deck_copy_fetches_nothing_from_elsewhere(self):
+        import zipfile
+        import slides
+        deck, copy = self.root / "deck.pptx", self.root / "copy.pptx"
+        rels = ('<Relationships><Relationship Id="rId1" Type="http://x/relationships/image" Target="\\\\host\\share\\x.png" TargetMode="External"/>'
+                '<Relationship Id="rId2" Type="http://x/relationships/hyperlink" Target="https://example.org/" TargetMode="External"/>'
+                '<Relationship Id="rId3" Type="http://x/relationships/image" Target="../media/image1.png"/></Relationships>')
+        with zipfile.ZipFile(deck, "w") as z:
+            z.writestr("[Content_Types].xml", "<Types/>")
+            z.writestr("ppt/slides/_rels/slide1.xml.rels", rels)
+        slides.safe_copy(deck, copy)
+        out = zipfile.ZipFile(copy).read("ppt/slides/_rels/slide1.xml.rels").decode()
+        self.assertNotIn("host", out)
+        self.assertIn('Target="missing"', out)
+        self.assertIn("https://example.org/", out)
+        self.assertIn("../media/image1.png", out)
+        with zipfile.ZipFile(deck, "w") as z:
+            z.writestr("[Content_Types].xml", '<Types><Override ContentType="application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml"/></Types>')
+        with self.assertRaises(RuntimeError):
+            slides.safe_copy(deck, self.root / "copy2.pptx")
+
+    def test_a_key_does_not_follow_a_redirection_elsewhere(self):
+        import urllib.request
+        req = urllib.request.Request("https://api.unsplash.com/photos/x/download", headers={"Authorization": "Client-ID k"})
+        with mock.patch.object(fc, "check_address"):
+            same = fc.CheckedRedirect().redirect_request(req, None, 302, "Found", {}, "https://api.unsplash.com/y")
+            other = fc.CheckedRedirect().redirect_request(req, None, 302, "Found", {}, "https://evil.example/y")
+        self.assertIn("Authorization", same.headers)
+        self.assertNotIn("Authorization", other.headers)
+
+    def test_a_slow_server_cannot_hold_a_download(self):
+        import time
+
+        class Slow:
+            def read1(self, n):
+                time.sleep(0.05)
+                return b"x"
+        with mock.patch.object(fc, "DEADLINE", 0.3):
+            start = time.monotonic()
+            with self.assertRaises(fc.Refused):
+                fc.read_capped(Slow())
+        self.assertLess(time.monotonic() - start, 2)
+
+    def test_a_folder_name_cannot_add_code_to_the_board(self):
+        dest = project(self.root / "{{DATA}} x")
+        with contextlib.redirect_stdout(io.StringIO()):
+            page = bb.build(dest, title="{{JS}} {{DATA}}")[0].read_text(encoding="utf-8")
+        self.assertEqual(page.count("const D = "), 1)
+        self.assertIn('{{DATA}} x/talk">{{JS}} {{DATA}}</h1>', page)
+        self.assertNotIn('"board": ', page.split("<script>")[0])
+
+    def test_a_broken_unsplash_address_does_not_stop_the_record(self):
+        with mock.patch("find_candidates.unsplash_key", lambda: "k"):
+            kc.notify_unsplash({"source": "unsplash", "download_location": "https://[x"}, "a.jpg")
+
+    def test_invisible_characters_and_bare_addresses_are_dropped(self):
+        from common import clean, markdown_text
+        hidden = "Jane\u200b Doe\u202e\U000e0041\U000e0042"
+        self.assertEqual(clean(hidden), "Jane Doe")
+        self.assertNotIn("://", markdown_text("see https://evil.example").replace("\\://", ""))
+        self.assertNotIn("www.", markdown_text("www.evil.example").replace("www\\.", ""))
+        for local in ("::a00:1", "::ffff:0:a00:1", "::1"):
+            self.assertFalse(fc.public(local), local)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

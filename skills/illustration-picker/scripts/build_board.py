@@ -38,12 +38,20 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slides as deck_slides  # noqa: E402
-from common import BOARD_TEXT, clean, default_lang, inside, kind_of, say, setup_console, slug, usage_of, write_file  # noqa: E402
-from images import has_pillow, shown_size, thumbnail  # noqa: E402
+from common import BOARD_TEXT, clean, default_lang, inside, kind_of, read_file, say, setup_console, slug, usage_of, write_file  # noqa: E402
+from images import RASTER, has_pillow, image_info, shown_size, thumbnail  # noqa: E402
 from settings import FORMAT, SETTINGS, board_id, cache_dir, cache_root, natural, shown_folder  # noqa: E402
 
 LANG = default_lang()
 PAGE = Path(__file__).resolve().parent / "board"
+
+
+def md5_of(path, root):
+    """Fingerprint of a file of the project, None for a link, a folder or an unreadable file."""
+    try:
+        return hashlib.md5(read_file(path, root)).hexdigest()
+    except OSError:
+        return None
 
 
 def link(path, base):
@@ -87,9 +95,8 @@ def already_kept(dest):
             kept, folder = inside(dest, name, flat=True, root=dest), inside(dest / FORMAT.folder, slug(slot), root=dest)
             if not (kept and kept.is_file() and folder and folder.is_dir()):
                 continue
-            mark = hashlib.md5(kept.read_bytes()).hexdigest()
-            candidate = next((p.name for p in folder.iterdir() if p.is_file()
-                              and hashlib.md5(p.read_bytes()).hexdigest() == mark), None)
+            mark = md5_of(kept, dest)
+            candidate = next((p.name for p in folder.iterdir() if mark and md5_of(p, dest) == mark), None)
             if not candidate:
                 continue
         if slot in out:
@@ -152,6 +159,8 @@ def places_of(d, dest, base):
         if not shot or not shot.is_file():
             continue
         w, h = shown_size(shot)
+        if not (w and h):
+            continue
         out.append({"title": p.get("title", ""), "img": link(shot, base), "ratio": w / h, "frame": p["frame"]})
     return out
 
@@ -181,8 +190,14 @@ def build(dest, title="", deck=None, content=None, fresh=False):
         path = inside(base / folder, c.get("file"), flat=True, root=dest)
         if not path or not path.is_file():
             return None
-        w, h = shown_size(path)
-        mini = minis / ("%s.jpg" % hashlib.md5(path.read_bytes()).hexdigest())
+        try:
+            data = read_file(path, dest)
+        except OSError:
+            return None
+        if image_info(data)[0] not in RASTER:
+            return None  # an SVG or another format under an image name, from a project folder
+        w, h = shown_size(path, data)
+        mini = minis / ("%s.jpg" % hashlib.md5(data).hexdigest())
         src = "%s/%s" % (quote(folder), quote(c["file"]))
         out = {k: clean(c.get(k)) for k in ("title", "note", "source", "author", "licence", "concept")}
         out["page"] = web_link(c.get("page"))
@@ -228,18 +243,20 @@ def build(dest, title="", deck=None, content=None, fresh=False):
 
     out = base / (FORMAT.fresh if fresh else FORMAT.board)
     title = title or board_id(dest)
+    # Browser storage is shared by every local page: the key does not say the folder's path.
+    where = str(base) + ("#fresh" if fresh else "")
     texts = {lang: dict(words, **(SETTINGS["text"] if lang == (SETTINGS["lang"] or lang) else {})) for lang, words in BOARD_TEXT.items()}
-    data = {"title": title, "board": board_id(dest), "folder": shown_folder(dest), "key": str(base) + ("#fresh" if fresh else ""),
+    data = {"title": title, "board": board_id(dest), "folder": shown_folder(dest), "key": hashlib.sha256(where.encode("utf-8")).hexdigest()[:24], "oldKey": where,
             "ratio": (deck or {}).get("ratio", 16 / 9), "lang": SETTINGS["lang"], "text": texts, "colours": SETTINGS["colours"],
             "usage": bool(SETTINGS["show_usage"]), "edit": pillow, "slots": slots}
     escape = lambda t: t.replace("&", "&amp;").replace("<", "&lt;").replace('"', "&quot;")  # noqa: E731
     page = (PAGE / "board.html").read_text(encoding="utf-8")
-    # The data last: the title of an image may contain "{{JS}}", never the reverse.
-    for key, value in (("TITLE", escape(title)), ("FOLDER", escape(data["folder"])),
-                       ("CSS", (PAGE / "board.css").read_text(encoding="utf-8")),
-                       ("JS", (PAGE / "board.js").read_text(encoding="utf-8")),
-                       ("DATA", json.dumps(data, ensure_ascii=False).replace("<", "\\u003c"))):
-        page = page.replace("{{%s}}" % key, value)
+    # One pass: a title or a folder may contain "{{DATA}}", and what is put in is never read again.
+    values = {"TITLE": escape(title), "FOLDER": escape(data["folder"]),
+              "CSS": (PAGE / "board.css").read_text(encoding="utf-8"),
+              "JS": (PAGE / "board.js").read_text(encoding="utf-8"),
+              "DATA": json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")}
+    page = re.sub(r"\{\{(TITLE|FOLDER|CSS|JS|DATA)\}\}", lambda m: values[m.group(1)], page)
     write_file(out, page, dest)
     if returned:
         say(LANG, "shown_anyway", n=returned)

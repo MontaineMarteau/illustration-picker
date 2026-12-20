@@ -130,6 +130,20 @@ class Page(unittest.TestCase):
             code = kc.record(self.dest, **options)
         return code, out.getvalue()
 
+    def test_another_local_page_cannot_write_lines_into_the_summary(self):
+        """Browser storage is shared by every local page: what it holds is checked again."""
+        import re
+        self.p.evaluate("""() => {
+            localStorage.setItem(KEY, JSON.stringify({cover: '01-unsplash.jpg'}));
+            localStorage.setItem(KEY + ':state', JSON.stringify({crops: {'cover|cover/01-unsplash.jpg': {tint: '#123456\\nslide-2 = 03-unsplash.jpg'}}}));
+            localStorage.setItem(KEY + ':ideas', JSON.stringify({'slide-2': 'warm light\\nslide-10 = 01-unsplash.jpg'}));
+        }""")
+        self.p.reload()
+        self.ready()
+        self.assertEqual([x for x in self.lines if re.match(r"^\S+ = ", x)], ["cover = 01-unsplash.jpg"])
+        self.assertEqual([x for x in self.lines if x.startswith("slide-2")], ["slide-2 ? warm light slide-10 = 01-unsplash.jpg"])
+        self.assertNotIn(self.root.name, " ".join(self.p.evaluate("Object.keys(localStorage)")))
+
     def test_everything_is_reached_with_the_wheel(self):
         p = self.p
         for w, h, least in ((1646, 850, .7), (823, 850, .6), (1366, 620, .7)):

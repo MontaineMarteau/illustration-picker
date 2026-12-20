@@ -51,9 +51,9 @@ from itertools import zip_longest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import REPO, clean, default_lang, say, setup_console, slug, t, usage_of, write_file  # noqa: E402
+from common import REPO, clean, default_lang, read_file, say, setup_console, slug, t, usage_of, write_file  # noqa: E402
 from images import image_info  # noqa: E402
-from settings import FORMAT, key  # noqa: E402
+from settings import FORMAT, SETTINGS, key  # noqa: E402
 
 LANG = default_lang()
 
@@ -75,6 +75,7 @@ NOISE = re.compile(r"logo|icon|avatar|sprite|badge|favicon|pixel|spacer|banner|"
                    r"header|footer|thumb|placeholder|share|social|emoji|button", re.I)
 
 _ssl_hint_given = False
+_proxy_hint_given = [False]
 
 
 def ascii_url(url):
@@ -111,14 +112,27 @@ def public(address):
     if ip.version == 6:
         if ip.is_site_local:
             return False
-        inner = ip.ipv4_mapped or ip.sixtofour or (ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF) if ip in NAT64 else None)
+        high = int(ip) >> 32  # ::a.b.c.d and ::ffff:0:a.b.c.d, two old ways to write an IPv4
+        old = high == 0 or high == 0xFFFF0000
+        inner = ip.ipv4_mapped or ip.sixtofour or (
+            ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF) if ip in NAT64 or old else None)
         ip = inner or ip
     return ip.is_global and not ip.is_multicast
 
 
+# The servers of the built-in sources. Behind a proxy that alone knows outside names, these are
+# handed to it; any other name only with "trust_proxy": true in the settings, since the proxy
+# can also reach the company's own machines.
+SOURCE_HOSTS = ("wikimedia.org", "metmuseum.org", "artic.edu", "unsplash.com", "pixabay.com",
+                "openverse.org", "xkcd.com", "explainxkcd.com")
+
+
 def _through_proxy(url):
     p = urllib.parse.urlsplit(url)
-    return p.scheme in urllib.request.getproxies() and not urllib.request.proxy_bypass(p.hostname)
+    if p.scheme not in urllib.request.getproxies() or urllib.request.proxy_bypass(p.hostname):
+        return False
+    host = p.hostname.lower().rstrip(".")
+    return SETTINGS.get("trust_proxy") is True or any(host == s or host.endswith("." + s) for s in SOURCE_HOSTS)
 
 
 def check_address(url):
@@ -194,17 +208,24 @@ class CheckedRedirect(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         check_address(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        # A key never follows a redirection to another server.
+        if new is not None and urllib.parse.urlsplit(newurl).hostname != urllib.parse.urlsplit(req.full_url).hostname:
+            new.headers.pop("Authorization", None)
+            new.unredirected_hdrs.pop("Authorization", None)
+        return new
 
 
 urllib.request.install_opener(urllib.request.build_opener(CheckedRedirect, _HTTPHandler, _HTTPSHandler))
 
 
 def read_capped(response):
-    """The answer, 30 MB and 90 seconds at most: a server can send forever, slowly."""
+    """The answer, 30 MB and about 90 seconds at most: a server can send forever, slowly. read1
+    returns what has arrived, so that a byte now and then cannot hold a read of 64 KB."""
     chunks, size, end = [], 0, time.monotonic() + DEADLINE
+    read = getattr(response, "read1", None) or response.read
     while True:
-        chunk = response.read(65536)
+        chunk = read(65536)
         if not chunk:
             return b"".join(chunks)
         size += len(chunk)
@@ -239,6 +260,10 @@ def explain(err):
     if isinstance(reason, ssl.SSLCertVerificationError) and not _ssl_hint_given:
         _ssl_hint_given = True
         say(LANG, "ssl_hint")
+    if isinstance(err, Refused) and str(err.reason) == "unknown name" and _proxy_hosts() \
+            and not _proxy_hint_given[0]:
+        _proxy_hint_given[0] = True
+        say(LANG, "proxy_hint")
     return type(err).__name__
 
 
@@ -459,7 +484,7 @@ def from_unsplash(query, n=12):
         with urllib.request.urlopen(req, timeout=25) as r:
             # The demo quota is 50 an hour: saying it avoids discovering it.
             say(LANG, "unsplash_quota", n=r.headers.get("X-Ratelimit-Remaining", "?"))
-            d = json.loads(r.read())
+            d = json.loads(read_capped(r))
     except Exception as e:
         say(LANG, "unavailable", source="Unsplash", err=explain(e))
         return []
@@ -544,7 +569,7 @@ def from_openverse(query, n=16):
         with urllib.request.urlopen(req, timeout=25) as r:
             say(LANG, "openverse_quota",
                 n=r.headers.get("X-RateLimit-Available-anon_sustained", "?"))
-            d = json.loads(r.read())
+            d = json.loads(read_capped(r))
     except Exception as e:
         say(LANG, "unavailable", source="Openverse", err=explain(e))
         return []
@@ -625,7 +650,7 @@ def collect(cands, folder, keep=24, root=None):
     n = max([int(m.group(1)) for m in numbers if m] or [0])
     for p in folder.glob("[0-9]*-*"):
         try:
-            seen.add(hashlib.md5(p.read_bytes()).hexdigest())
+            seen.add(hashlib.md5(read_file(p, root or folder)).hexdigest())
         except OSError:
             pass
     for c in cands:
@@ -672,7 +697,7 @@ def gather(dest, slot, cands, what="", concept="", keep=24):
     name = slug(slot)
     base = Path(dest) / FORMAT.folder
     path = base / (name + ".json")
-    old = FORMAT.read_record(path) if path.exists() else {}
+    old = FORMAT.read_record(path, dest) if path.exists() else {}
     if concept:
         cands = [dict(c, concept=concept) for c in cands]
     say(LANG, "downloading", slot=slot, n=len(cands))

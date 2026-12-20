@@ -11,6 +11,7 @@ ILLUSTRATION_PICKER_SETTINGS variable, else from ~/.illustration-picker.json:
       "show_usage": false,                   hide what each licence allows
       "cache": "D:/cache/illustrations",     thumbnails and exported slides (default: the user cache)
       "root": "D:/work",                     folders are written relative to it in the summary
+      "trust_proxy": true,                   names your computer cannot resolve go to the proxy (README)
       "cover_slots": "(cover|title)",        slots whose image fills the right half
       "text": {"later": "I will decide in the deck"},
       "format": {...}                        other file and key names, see Format
@@ -29,6 +30,7 @@ DEFAULTS = {
     "show_usage": True,
     "cache": "",
     "root": "",
+    "trust_proxy": False,
     "cover_slots": r"(cover|title|couverture|garde)",
     "text": {},
     "format": {},
@@ -94,8 +96,9 @@ class Format:
             d["places"] = [dict(p, **{inner: f}) for p, f in zip(places, frames)]
         return d if reading else self._rename("record", d, False)
 
-    def read_record(self, path):
-        return self._nested(json.loads(Path(path).read_text(encoding="utf-8")), True)
+    def read_record(self, path, root=None):
+        from common import read_file
+        return self._nested(json.loads(read_file(path, root or Path(path).parent).decode("utf-8")), True)
 
     def write_record(self, path, record, root):
         from common import write_file
@@ -105,7 +108,7 @@ class Format:
         """(file, record) for every readable record of the folder."""
         for f in sorted((Path(dest) / self.folder).glob("*.json"), key=natural):
             try:
-                d = self.read_record(f)
+                d = self.read_record(f, dest)
             except (ValueError, OSError, AttributeError):
                 continue
             d.setdefault("slot", f.stem)
@@ -113,8 +116,12 @@ class Format:
 
     def read_credits(self, dest):
         """{image: credit}. A file that is not one of ours is an error: it must never be replaced."""
+        from common import read_file
         f = Path(dest) / "credits.json"
-        d = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+        try:
+            d = json.loads(read_file(f, dest).decode("utf-8")) if f.exists() or f.is_symlink() else {}
+        except OSError as e:
+            raise ValueError(str(e))
         if not isinstance(d, dict):
             raise ValueError("%s is not a list of credits" % f)
         return {k: self._rename("credit", v, True) if isinstance(v, dict) else v for k, v in d.items()}

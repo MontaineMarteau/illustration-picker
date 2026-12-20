@@ -39,7 +39,7 @@ import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (USAGE_LABELS, clean, credit_line, default_lang, inside, markdown_text, say, setup_console, slug, t,  # noqa: E402
+from common import (USAGE_LABELS, clean, credit_line, default_lang, inside, markdown_text, read_file, say, setup_console, slug, t,  # noqa: E402
                     write_file,
                     usage_of)
 from images import save_copy  # noqa: E402
@@ -158,9 +158,14 @@ def notify_unsplash(c, name):
     """Unsplash guidelines: report the download of a photo actually used."""
     from find_candidates import fetch, unsplash_key
     key = unsplash_key()
-    where = urllib.parse.urlsplit(str(c.get("download_location") or ""))
+    if c.get("source") != "unsplash" or not key:
+        return
     # The key goes to Unsplash only: the address is read from a record, which may have been edited.
-    if c.get("source") != "unsplash" or not key or where.scheme != "https" or where.hostname != "api.unsplash.com":
+    try:
+        where = urllib.parse.urlsplit(str(c.get("download_location") or ""))
+        if where.scheme != "https" or where.hostname != "api.unsplash.com":
+            return
+    except ValueError:
         return
     try:
         fetch(c["download_location"], {"Authorization": "Client-ID " + key}, timeout=15)
@@ -173,7 +178,7 @@ def write_sources(dest, rows):
     """One line per image in SOURCES.md. An image replaced loses its line; the rest of the file,
     written by hand or by another tool, is not touched."""
     f = Path(dest) / "SOURCES.md"
-    text = f.read_text(encoding="utf-8") if f.exists() else t(LANG, "sources_title") + "\n"
+    text = read_file(f, dest).decode("utf-8") if f.exists() or f.is_symlink() else t(LANG, "sources_title") + "\n"
     lines = text.rstrip("\n").split("\n")
     heads = [i for i, x in enumerate(lines) if re.match(r"\|\s*(File|Fichier)\s*\|\s*(Slot|Slide|Emplacement)\s*\|", x)]
     if not heads:
@@ -294,7 +299,7 @@ def record(dest, text=None, choices=(), header="", redo=False):
     if said["todo"]:
         say(LANG, "todo")
         for x in said["todo"]:
-            print("  " + x)
+            print("  > " + clean(x, 1000))
     if failed:
         say(LANG, "failed", n=failed)
     return 1 if failed or not (said["choices"] or said["todo"]) else 0
@@ -319,7 +324,13 @@ def main(argv=None):
     if not summary.exists():
         say(LANG, "no_recap", file=summary)
         return 1
-    return record(a.dest, text=summary.read_text(encoding="utf-8-sig"))
+    # The summary is read like any file of the project: never through a link.
+    try:
+        text = read_file(summary, a.dest if not a.summary else summary.parent).decode("utf-8-sig")
+    except (OSError, UnicodeDecodeError) as e:
+        say(LANG, "bad_summary", why=e)
+        return 1
+    return record(a.dest, text=text)
 
 
 if __name__ == "__main__":

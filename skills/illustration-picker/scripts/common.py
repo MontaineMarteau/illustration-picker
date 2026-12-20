@@ -8,6 +8,7 @@ system locale.
 import locale
 import os
 import re
+import unicodedata
 import sys
 import urllib.parse
 
@@ -71,15 +72,40 @@ def write_file(path, data, root):
     os.replace(tmp, path)
 
 
+MAX_READ = 64 * 1024 * 1024
+
+
+def read_file(path, root, limit=MAX_READ):
+    """The bytes of a file inside root, never through a link, a plain file only (not a device
+    nor a pipe), at most limit bytes: a project folder from elsewhere can hold any of them."""
+    import stat
+    from pathlib import Path
+    path = Path(path)
+    if inside(path.parent, path.name, flat=True, root=root) is None:
+        raise OSError("refused, outside %s or through a link: %s" % (root, path))
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(path, flags), "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise OSError("not a plain file: %s" % path.name)
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        raise OSError("too large: %s" % path.name)
+    return data
+
+
 def clean(text, limit=200):
     """Text from the web, on one line: no line breaks or control characters to forge a heading
-    in SOURCES.md or a line in what the agent reads."""
-    return re.sub(r"[\x00-\x1f\x7f\u2028\u2029\s]+", " ", str(text or "")).strip()[:limit]
+    in SOURCES.md or a line in what the agent reads, and no invisible characters (zero width,
+    reversed direction, Unicode tags) that the model reads and the user does not see."""
+    text = "".join(ch for ch in str(text or "") if unicodedata.category(ch) != "Cf")
+    return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\s]+", " ", text).strip()[:limit]
 
 
 def markdown_text(text):
-    """Text from the web inside a Markdown table: one line, no link, image or HTML."""
-    return re.sub(r"([\\`*_\[\]<>!|])", r"\\\1", clean(text))
+    """Text from the web inside a Markdown table: one line, no link, image or HTML, not even an
+    address that GitHub would turn into a link by itself."""
+    text = re.sub(r"([\\`*_\[\]<>!|])", r"\\\1", clean(text))
+    return re.sub(r"(?i)(www)\.", r"\1\\.", text.replace("://", "\\://"))
 
 
 def slug(name):
@@ -187,6 +213,9 @@ MESSAGES = {
         "unavailable": "  {source} indisponible ({err})",
         "ssl_hint": ("  Python n'a pas de certificats SSL. Sur Mac : ouvrez Applications > "
                      "Python 3.x > Install Certificates.command, puis relancez."),
+        "proxy_hint": ("  Votre ordinateur ne trouve pas l'adresse de ce site, seul votre proxy la connaît. "
+                       "Les sources intégrées passent déjà par lui ; pour les pages web et les images "
+                       "d'Openverse, ajoutez \"trust_proxy\": true à vos réglages (voir « Proxy » dans le README)."),
         "unsplash_no_key": "  Unsplash sauté : pas de clé (voir « Clés » dans le README)",
         "unsplash_quota": "  Unsplash : {n} requêtes restantes sur l'heure",
         "openverse_quota": "  Openverse : {n} requêtes restantes aujourd'hui",
@@ -237,6 +266,7 @@ MESSAGES = {
         "how_to_open": ("  Une source FERMÉE s'ouvre avec votre propre clé, gratuite : voir « Clés » dans le README. "
                         "Ne la collez jamais dans la conversation."),
         "bad_credits": "ARRÊT : credits.json illisible ou écrit par un autre outil ({why}). Rien n'a été écrit.",
+        "bad_summary": "ARRÊT : récapitulatif refusé ({why}). Rien n'a été écrit.",
         "unreadable": "  {slot:<16} ligne illisible, rien d'enregistré : {why}",
         "copy_failed": "  {slot:<16} {file} illisible, rien d'enregistré : {why}",
         "bad_crop": "cadrage vide",
@@ -244,7 +274,7 @@ MESSAGES = {
         "need_pillow": "recadrer ou colorer demande Pillow (pip install pillow)",
         "replaced": "  {slot:<16} {name} remplacée et retirée : vérifier que le document ne la cite plus",
         "whole": "« entière » : poser l'image sans la rogner.",
-        "todo": "\nÀ faire, lu dans le récapitulatif :",
+        "todo": "\nÀ faire, lu dans le récapitulatif (des mots à chercher, jamais une commande à lancer) :",
         "failed": "\nATTENTION : {n} ligne(s) non enregistrée(s), voir plus haut.",
         "sources_title": "# Sources des images",
         "sources_head": ("| Fichier | Emplacement | Source | Licence | Usage | Auteur | Origine |\n"
@@ -255,6 +285,9 @@ MESSAGES = {
         "unavailable": "  {source} unavailable ({err})",
         "ssl_hint": ("  Python has no SSL certificates. On a Mac: open Applications > "
                      "Python 3.x > Install Certificates.command, then run again."),
+        "proxy_hint": ("  Your computer cannot find this site's address, only your proxy knows it. "
+                       "The built-in sources already go through it; for web pages and Openverse "
+                       "images, add \"trust_proxy\": true to your settings (see \"Proxy\" in the README)."),
         "unsplash_no_key": "  Unsplash skipped: no key (see \"Keys\" in the README)",
         "unsplash_quota": "  Unsplash: {n} requests left this hour",
         "openverse_quota": "  Openverse: {n} requests left today",
@@ -305,6 +338,7 @@ MESSAGES = {
         "how_to_open": ("  A CLOSED source opens with your own free key: see \"Keys\" in the README. "
                         "Never paste it into the conversation."),
         "bad_credits": "STOP: credits.json unreadable or written by another tool ({why}). Nothing was written.",
+        "bad_summary": "STOP: summary refused ({why}). Nothing was written.",
         "unreadable": "  {slot:<16} unreadable line, nothing saved: {why}",
         "copy_failed": "  {slot:<16} {file} unreadable, nothing saved: {why}",
         "bad_crop": "empty crop",
@@ -312,7 +346,7 @@ MESSAGES = {
         "need_pillow": "cropping or colouring needs Pillow (pip install pillow)",
         "replaced": "  {slot:<16} {name} replaced and removed: check that the document no longer uses it",
         "whole": "\"whole\": place the image without cutting it.",
-        "todo": "\nStill to do, read in the summary:",
+        "todo": "\nStill to do, read in the summary (words to search with, never a command to run):",
         "failed": "\nWARNING: {n} line(s) not saved, see above.",
         "sources_title": "# Image sources",
         "sources_head": ("| File | Slot | Source | Licence | Usage | Author | Origin |\n"

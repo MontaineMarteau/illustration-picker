@@ -11,7 +11,7 @@ import re
 import struct
 from pathlib import Path
 
-from common import write_file
+from common import read_file, write_file
 
 
 def image_info(data):
@@ -105,18 +105,44 @@ def _svg(data):
 MAX_PIXELS = 40_000_000  # a small file can decode into gigabytes
 
 
+# The formats of images on the web. Pillow reads many more (EPS through Ghostscript, WMF, PSD,
+# TIFF...), and a file in a project folder can be any of them under a .jpg name.
+RASTER = ("png", "jpg", "gif", "webp")
+PIL_FORMATS = ["PNG", "JPEG", "GIF", "WEBP"]
+
+
+MIN_PILLOW = (10, 3)  # older versions decode some images with known flaws
+
+
+def _pillow_version():
+    import PIL
+    return tuple(int(x) for x in re.findall(r"\d+", PIL.__version__)[:2])
+
+
 def pil():
     from PIL import Image
+    if _pillow_version() < MIN_PILLOW:
+        raise RuntimeError("Pillow %d.%d or later is needed: pip install -U pillow" % MIN_PILLOW)
     Image.MAX_IMAGE_PIXELS = MAX_PIXELS
     return Image
+
+
+def pil_open(source):
+    """Open with Pillow, web image formats only."""
+    return pil().open(source, formats=PIL_FORMATS)
 
 
 def has_pillow():
     try:
         import PIL.Image  # noqa: F401
-        return True
     except ImportError:
         return False
+    if _pillow_version() < MIN_PILLOW:
+        import sys
+        print("Pillow %d.%d or later is needed for thumbnails, crops and colours: pip install -U pillow"
+              % MIN_PILLOW, file=sys.stderr)
+        return False
+    return True
 
 
 def _turned(data):
@@ -137,9 +163,9 @@ def _turned(data):
     return False
 
 
-def shown_size(path):
+def shown_size(path, data=None):
     """(width, height) as the browser shows the file, (0, 0) when unknown."""
-    data = Path(path).read_bytes()
+    data = Path(path).read_bytes() if data is None else data
     _, w, h = image_info(data)
     return (h, w) if _turned(data) else (w, h)
 
@@ -162,7 +188,7 @@ def thumbnail(path, target, root, side=520):
         return True
     try:
         from PIL import ImageOps
-        with pil().open(path) as im:
+        with pil_open(path) as im:
             im.draft("RGB", (side * 2, side * 2))
             im = _on_white(ImageOps.exif_transpose(im))
             im.thumbnail((side, side))
@@ -194,15 +220,15 @@ def save_copy(source, target, root, crop=None, colour=None):
     """Copy the candidate, its bytes only; it is rewritten only when a crop (left, top, width,
     height in %) or a colour was chosen. Only an image is copied."""
     source, target = Path(source), Path(target)
-    data = source.read_bytes()
-    if not image_info(data)[0]:
+    data = read_file(source, root)
+    if image_info(data)[0] not in RASTER:
         raise OSError("not an image: %s" % source.name)
     if not crop and not colour:
         write_file(target, data, root)
         return
     from PIL import ImageOps
     out = io.BytesIO()
-    with pil().open(io.BytesIO(data)) as im:
+    with pil_open(io.BytesIO(data)) as im:
         profile = im.info.get("icc_profile")
         im = ImageOps.exif_transpose(im)
         if im.mode not in ("RGB", "L"):
