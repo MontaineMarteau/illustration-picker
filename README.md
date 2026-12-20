@@ -60,7 +60,7 @@ Codex runs commands in a sandbox that has no network access by default, and the 
 
 ### Requirements
 
-- **Python 3.10 or later**. The search, the board and the credits need no extra package. Check with `python3 --version` (Mac, Linux) or `py -3 --version` (Windows). To install it: [python.org](https://www.python.org/downloads/), or `winget install Python.Python.3.12` on Windows, or `brew install python` on a Mac. On a Mac with Python from python.org, run once *Install Certificates.command* from the Python folder in Applications.
+- **Python 3.10 or later**. The search, the board and the credits need no extra package. Check with `python3 --version` (Mac, Linux) or `py -3 --version` (Windows). To install it: [python.org](https://www.python.org/downloads/), or `winget install Python.Python.3.13` on Windows, or `brew install python` on a Mac. On a Mac with Python from python.org, run once *Install Certificates.command* from the Python folder in Applications.
 - **Optional, crop and colours**: `pip install -U pillow` (10.3 or later). Without it the board hides them.
 - **Optional, your real slides**: PowerPoint on Windows, and `pip install -U pillow python-pptx pywin32`. A copy of the deck is exported; yours is never opened.
 ### Keys (optional)
@@ -119,7 +119,7 @@ The search words go to the sources you use, and the images are downloaded from t
 
 ## Limits
 
-Version 2.0.0, December 2026, shared as it is. The scripts depend on public APIs that change: two of them changed between October and December 2026. If a source stops answering, the others go on, and `python find_candidates.py --sources` says which sources are open.
+Version 2.0.1, December 2026, shared as it is. The scripts depend on public APIs that change: two of them changed between October and December 2026. If a source stops answering, the others go on, and `python find_candidates.py --sources` says which sources are open.
 
 ## Use from Python
 

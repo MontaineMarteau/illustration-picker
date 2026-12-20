@@ -5,7 +5,8 @@ Versions follow [semantic versioning](https://semver.org): the first number chan
 ## 2.0.1 — 20 December 2026
 
 - On Linux and macOS, slides exported as `Slide1.PNG` by an exporter passed to `slides.prepare` are found: the extension is read whatever its case.
-- On Python releases older than the 2025 fix of `html.parser` (CVE-2025-6069), which include the last python.org installers of Python 3.10 to 3.12 for Windows and macOS, a web page whose end is left open (a tag or a comment never closed) is given up after 5 seconds and said, instead of being read for hours. Newer releases read it in linear time, as before.
+- A web page is read up to its first 2 million characters; a usual page has far fewer.
+- On Python releases older than the 2025 fix of `html.parser` (CVE-2025-6069), which include the last python.org installers of Python 3.10 to 3.12 for Windows and macOS, what follows the first tag or comment left open in a page is read within 5 seconds, else the page is given up and said, instead of being read for hours: about 6 seconds for a crafted page. Newer releases read it in linear time, as before. On Windows, the README now suggests Python 3.13.
 
 ## 2.0.0 — 20 December 2026
 

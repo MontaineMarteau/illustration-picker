@@ -60,7 +60,7 @@ Codex lance les commandes dans un bac à sable sans accès réseau par défaut, 
 
 ### Prérequis
 
-- **Python 3.10 ou plus récent**. La recherche, la planche et les crédits ne demandent aucun autre paquet. Vérification : `python3 --version` (Mac, Linux) ou `py -3 --version` (Windows). Installation : [python.org](https://www.python.org/downloads/), ou `winget install Python.Python.3.12` sous Windows, ou `brew install python` sur Mac. Sur un Mac avec le Python de python.org, lancez une fois *Install Certificates.command*, dans le dossier Python des Applications.
+- **Python 3.10 ou plus récent**. La recherche, la planche et les crédits ne demandent aucun autre paquet. Vérification : `python3 --version` (Mac, Linux) ou `py -3 --version` (Windows). Installation : [python.org](https://www.python.org/downloads/), ou `winget install Python.Python.3.13` sous Windows, ou `brew install python` sur Mac. Sur un Mac avec le Python de python.org, lancez une fois *Install Certificates.command*, dans le dossier Python des Applications.
 - **Facultatif, recadrage et couleurs** : `pip install -U pillow` (10.3 ou plus récent). Sans lui, la planche les masque.
 - **Facultatif, vos vraies slides** : PowerPoint sous Windows, et `pip install -U pillow python-pptx pywin32`. Une copie du deck est exportée ; le vôtre n'est jamais ouvert.
 ### Clés (facultatif)
@@ -119,7 +119,7 @@ Les mots de la recherche partent vers les sources utilisées, et les images en s
 
 ## Limites
 
-Version 2.0.0, décembre 2026, partagée en l'état. Les scripts dépendent d'API publiques qui changent : deux d'entre elles ont changé entre octobre et décembre 2026. Si une source ne répond plus, les autres continuent, et `python find_candidates.py --sources` indique les sources ouvertes.
+Version 2.0.1, décembre 2026, partagée en l'état. Les scripts dépendent d'API publiques qui changent : deux d'entre elles ont changé entre octobre et décembre 2026. Si une source ne répond plus, les autres continuent, et `python find_candidates.py --sources` indique les sources ouvertes.
 
 ## Utiliser depuis Python
 

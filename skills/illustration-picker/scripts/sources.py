@@ -23,7 +23,8 @@ MIN_WIDTH = 500  # px; a smaller image carries nothing on a 16:9 slide 1800 px w
 BUSY_WAIT = 3  # seconds before asking Commons again
 PAGE_LEADS = 240  # image addresses looked at in one web page at most
 TITLE = 120  # characters of a page title kept
-CLOSE_BUDGET = 5  # seconds to read the end of a page left open (see read_page)
+PAGE_CHARS = 2_000_000  # characters of a web page read; a usual page has far fewer
+CLOSE_BUDGET = 5  # seconds to read what follows a tag or comment left open (see read_page)
 # What is almost never an illustration.
 NOISE = re.compile(
     r"logo|icon|avatar|sprite|badge|favicon|pixel|spacer|banner|"
@@ -127,12 +128,13 @@ class Page(HTMLParser):
 
 
 def read_page(html: str) -> Page:
-    """PageRefused("too_slow") when the end of a page left open (a tag or a comment never
-    closed) takes more than CLOSE_BUDGET to read. Python releases before the 2025 fix of
-    HTMLParser (CVE-2025-6069), the last python.org installers of 3.10 to 3.12 among them,
-    read that end in quadratic time: hours for a crafted page of 1 MB."""
+    """The first PAGE_CHARS characters of html, read. PageRefused("too_slow") when what follows
+    the first tag or comment left open takes more than CLOSE_BUDGET to read: Python releases
+    before the 2025 fix of HTMLParser (CVE-2025-6069), the last python.org installers of 3.10
+    to 3.12 among them, read it in quadratic time, hours for a crafted page of 1 MB. There a
+    crafted page costs CLOSE_BUDGET plus two readings of PAGE_CHARS, a few seconds."""
     p = Page()
-    p.feed(html)  # linear on every release: what is left open waits for close()
+    p.feed(html[:PAGE_CHARS])  # linear on every release: what is left open waits for close()
     p.close_within(CLOSE_BUDGET)
     return p
 

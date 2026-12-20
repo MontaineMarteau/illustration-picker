@@ -80,16 +80,25 @@ class Pages(Case):
             self.assertIn(u, urls)
         self.assertEqual([c for c in cands if c["url"].endswith("/d.jpg")][0]["author"], "Jane Doe")
 
-    def test_a_page_is_read_in_linear_time(self):
-        """Or given up in time, on Python releases before the 2025 fix of HTMLParser."""
+    def test_a_page_is_read_in_bounded_time(self):
+        """Read in linear time; given up in time only on Python releases before the 2025 fixes
+        of HTMLParser (marked by RCDATA_CONTENT_ELEMENTS, the later of them)."""
+        from html.parser import HTMLParser
+
+        fixed = hasattr(HTMLParser, "RCDATA_CONTENT_ELEMENTS")
         start = time.monotonic()
         with mock.patch.object(sources, "CLOSE_BUDGET", 2):
             for html in ("<img " * 200000, "<!--" * 200000, "</a" * 200000, "<figure>" * 50000):
                 try:
                     sources.read_page(html)
                 except sources.PageRefused as e:
+                    self.assertFalse(fixed, "a fixed HTMLParser must read it")
                     self.assertEqual(e.code, "too_slow")
         self.assertLess(time.monotonic() - start, 15)
+
+    def test_only_the_start_of_a_huge_page_is_read(self):
+        p = sources.read_page("<img src='a.jpg'>" + " " * sources.PAGE_CHARS + "<img src='b.jpg'>")
+        self.assertEqual(p.images, ["a.jpg"])
 
     def test_a_page_too_slow_to_read_is_said_and_skipped(self):
         # Text ending on "&amp" waits for close(), where the budget applies.

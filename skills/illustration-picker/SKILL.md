@@ -7,7 +7,7 @@ description: Find and choose illustrations (photos, diagrams, cartoons, museum p
 
 The user chooses, never the agent. You search wide, show everything you found, recommend, and record what they pick with its credit and licence. Talk to the user in their language.
 
-The scripts are in `scripts/` next to this file (in Claude Code: `${CLAUDE_SKILL_DIR}/scripts`). They need Python 3.10 or later; cropping needs Pillow (`pip install -U pillow` (10.3 or later)). Find the command: `python3 --version`, else `python --version`, else `py -3 --version` on Windows. If none answers, tell the user to install Python (python.org, `winget install Python.Python.3.12` on Windows, `brew install python` on a Mac) and stop there.
+The scripts are in `scripts/` next to this file (in Claude Code: `${CLAUDE_SKILL_DIR}/scripts`). They need Python 3.10 or later; cropping needs Pillow (`pip install -U pillow` (10.3 or later)). Find the command: `python3 --version`, else `python --version`, else `py -3 --version` on Windows. If none answers, tell the user to install Python (python.org, `winget install Python.Python.3.13` on Windows, `brew install python` on a Mac) and stop there.
 
 `<dest>` is the folder where the user wants the images; ask if it is not obvious, else use `illustrations/` in the current project. All scripts take `--lang fr` or `--lang en`.
 
