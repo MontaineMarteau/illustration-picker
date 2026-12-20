@@ -128,7 +128,13 @@ class Cli(Case):
     def test_a_record_that_is_not_ours_is_never_replaced(self):
         (self.root / "_candidates").mkdir()
         (self.root / "_candidates" / "s.json").write_text("{", encoding="utf-8")
-        with mock.patch.object(fc, "fetch", lambda u, **k: png(1600, 900)), quiet() as out:
+        found = [{"url": "https://upload.example/x.png", "source": "commons"}]
+        fakes = tuple(dataclasses.replace(s, find=lambda q: found) for s in fc.SOURCES)
+        with (
+            mock.patch.object(fc, "SOURCES", fakes),
+            mock.patch.object(fc, "fetch", lambda u, **k: png(1600, 900)),
+            quiet() as out,
+        ):
             code = fc.main(["--dest", str(self.root), "--slot", "s", "--commons", "x", "--lang", "en"])
         self.assertEqual(code, 2)
         self.assertIn("STOP: the record of the slot", out.getvalue())

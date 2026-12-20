@@ -2,7 +2,6 @@
 both languages. The gestures are in test_page.py."""
 
 import json
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -254,7 +253,8 @@ class Script(Case):
         with quiet():
             page = bb.build(make_board(self.root))[0].read_text(encoding="utf-8")
         f = self.root / "board.js"
-        f.write_text(re.search(r"<script>(.*)</script>", page, re.S).group(1), encoding="utf-8")
+        # The page has one inline script (checked in test_text_from_the_web_cannot_close_the_script).
+        f.write_text(page.split("<script>", 1)[1].rsplit("</script>", 1)[0], encoding="utf-8")
         r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 
