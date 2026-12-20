@@ -201,7 +201,7 @@ function picture(s, c, large, p) {
   else if (s.frame) { const t = el('div', 'mock'); t.append(el('b', '', s.title || s.id), el('span', '', s.subtitle || '')); d.append(t); }
   const frame = el('div', 'frame' + (k.round ? ' round' : '') + (c ? '' : ' empty'));
   Object.assign(frame.style, {left: k.x * 100 + '%', top: k.y * 100 + '%', width: k.w * 100 + '%', height: k.h * 100 + '%'});
-  if (c) { const i = el('img'); i.src = large ? c.src : c.mini; i.alt = c.title || ''; i.draggable = false; setImage(i, s, c, p); frame.append(i); }
+  if (c) { const i = el('img'); if (large) i.src = c.src; else thumb(i, c); i.alt = c.title || ''; i.draggable = false; setImage(i, s, c, p); frame.append(i); }
   d.append(frame);
   return d;
 }
@@ -300,7 +300,7 @@ function card(id, c, folded) {
   const n = el('figure', 'card'), i = el('img');
   n.dataset.ref = c.ref; n.draggable = !folded && !byId[id].multiple;
   n.style.setProperty('--r', proportion(c).toFixed(3));
-  i.loading = 'lazy'; i.src = c.mini; i.alt = c.title || c.f; i.draggable = false;
+  i.loading = 'lazy'; thumb(i, c); i.alt = c.title || c.f; i.draggable = false;
   n.append(i);
   const button = (cls, text, title) => n.append(Object.assign(el('button', cls, text), {type: 'button', title}));
   if (folded) { n.title = c.reason || ''; button('restore', tr('restore'), c.reason || ''); }
@@ -368,7 +368,7 @@ function renderWall(id) {
 let trying = null;  // the image hovered, or reached with the keyboard: shown in place without being chosen
 function mosaic(s) {
   const d = el('div', 'picture mosaic');
-  d.append(...keptIn(s.id).slice(0, 4).map(r => { const i = el('img'); i.src = byRef[r].mini; i.alt = ''; i.draggable = false; return i; }));
+  d.append(...keptIn(s.id).slice(0, 4).map(r => { const i = el('img'); thumb(i, byRef[r]); i.alt = ''; i.draggable = false; return i; }));
   return d;
 }
 function renderSlots() {
@@ -451,7 +451,10 @@ function suffix(id, c) {
 }
 // Browser storage is shared by every local page: only images of this board and the known words
 // reach the summary, and an idea stays on one line.
-const oneLine = x => String(x || '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim().slice(0, 200);
+// Thumbnails live in a cache on this computer: elsewhere, or once the cache is emptied, the
+// original is shown instead.
+const thumb = (i, c) => { i.onerror = () => { i.onerror = null; i.src = c.src; }; i.src = c.mini; };
+const oneLine = x => String(x || '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim().slice(0, 1000);
 const known = (id, refs) => (refs || []).filter(r => byRef[r]);
 function write() {
   const l = [];

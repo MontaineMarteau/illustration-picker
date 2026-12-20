@@ -99,14 +99,26 @@ class Refused(urllib.error.URLError):
     """An address the tool does not open."""
 
 
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
 def public(address):
     """True for an address on the internet; false for this machine, the local network, the
-    carrier range 100.64.0.0/10 and every reserved range, IPv4 hidden in IPv6 included, and the
-    old IPv6 site-local range fec0::/10 that Python still counts as global."""
+    carrier range 100.64.0.0/10 and every reserved range. An IPv4 address carried in IPv6
+    (mapped, 6to4, NAT64 of a phone hotspot) is judged as IPv4, and the old site-local range
+    fec0::/10, that Python still counts as global, is refused."""
     ip = ipaddress.ip_address(str(address).split("%")[0])
-    if ip.version == 6 and ip.ipv4_mapped:
-        ip = ip.ipv4_mapped
-    return ip.is_global and not ip.is_multicast and not (ip.version == 6 and ip.is_site_local)
+    if ip.version == 6:
+        if ip.is_site_local:
+            return False
+        inner = ip.ipv4_mapped or ip.sixtofour or (ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF) if ip in NAT64 else None)
+        ip = inner or ip
+    return ip.is_global and not ip.is_multicast
+
+
+def _through_proxy(url):
+    p = urllib.parse.urlsplit(url)
+    return p.scheme in urllib.request.getproxies() and not urllib.request.proxy_bypass(p.hostname)
 
 
 def check_address(url):
@@ -122,6 +134,8 @@ def check_address(url):
         try:
             addresses = [a[4][0] for a in socket.getaddrinfo(p.hostname, None)]
         except (socket.gaierror, UnicodeError):
+            if _through_proxy(url):
+                return  # company and hospital networks: only the proxy knows outside names
             raise Refused("unknown name")
     if not all(public(a) for a in addresses):
         raise Refused("local address")

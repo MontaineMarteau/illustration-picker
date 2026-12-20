@@ -183,6 +183,28 @@ class Network(unittest.TestCase):
             with self.assertRaises(fc.Refused, msg=url):
                 fc.check_address(url)
 
+    def test_an_ipv4_carried_in_ipv6_is_judged_as_ipv4(self):
+        for local in ("64:ff9b::7f00:1", "64:ff9b::a00:1", "2002:7f00:1::", "::ffff:192.168.1.1"):
+            self.assertFalse(fc.public(local), local)
+        for internet in ("64:ff9b::5db8:d822", "2a00:1450:4007:80f::200e", "93.184.216.34"):
+            self.assertTrue(fc.public(internet), internet)
+
+    def test_behind_a_proxy_that_alone_knows_outside_names(self):
+        import socket
+        import urllib.request
+
+        def no_dns(*a, **k):
+            raise socket.gaierror("no DNS")
+        with mock.patch.object(socket, "getaddrinfo", no_dns):
+            with mock.patch.object(urllib.request, "getproxies", lambda: {}):
+                with self.assertRaises(fc.Refused):
+                    fc.check_address("https://upload.wikimedia.org/x.jpg")
+            with mock.patch.object(urllib.request, "getproxies", lambda: {"https": "http://proxy.corp:8080"}), \
+                    mock.patch.object(urllib.request, "proxy_bypass", lambda host: False):
+                fc.check_address("https://upload.wikimedia.org/x.jpg")
+                with self.assertRaises(fc.Refused):
+                    fc.check_address("https://127.1/x.jpg")
+
     def test_the_address_is_checked_again_once_connected(self):
         """A name that turned local after the first check, NO_PROXY set as in many companies."""
         import http.server

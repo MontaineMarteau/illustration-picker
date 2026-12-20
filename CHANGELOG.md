@@ -16,7 +16,7 @@ The choice board is new. Records written by 1.0.0 still open; summaries copied f
 - Optional settings file `~/.illustration-picker.json`: your own Unsplash and Pixabay keys, language, colours, names of the files on disk.
 
 Security, after an audit:
-- Downloads: http and https only, never a local file nor the local network (checked again once connected), 30 MB and 90 seconds at most, 40 megapixels at most; SVG files are not downloaded. Web pages are read in a time proportional to their size.
+- Downloads: http and https only, never a local file nor the local network (checked again once connected), 30 MB and 90 seconds at most, 40 megapixels at most; SVG files are not downloaded. Web pages are read in a time proportional to their size. Behind a company proxy that alone knows outside names, downloads still work.
 - A file name read from a record or from `credits.json` never leaves its folder, and no file is read or written through a link (git creates links when it clones a project). Thumbnails live out of the project.
 - The Unsplash key is sent to `api.unsplash.com` only.
 - The board accepts only valid colours, crops and http(s) links; it builds no HTML from data.
