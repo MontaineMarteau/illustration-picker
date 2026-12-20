@@ -26,8 +26,8 @@ class Response:
         self.body = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
         self.headers = headers or {}
 
-    def read(self):
-        return self.body
+    def read(self, size=-1):
+        return self.body if size is None or size < 0 else self.body[:size]
 
     def __enter__(self):
         return self

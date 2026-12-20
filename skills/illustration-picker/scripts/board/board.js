@@ -144,7 +144,8 @@ function setImage(img, s, c, p) {
     st.width = 10000 / f.w + '%'; st.height = 10000 / f.h + '%';
     st.left = -f.l / f.w * 100 + '%'; st.top = -f.t / f.h * 100 + '%';
   }
-  st.filter = f.tint ? 'url(#' + filterFor(f.tint) + ')' : '';
+  const id = f.tint && filterFor(f.tint);
+  st.filter = id ? 'url(#' + id + ')' : '';
 }
 const tintName = t => (t === '' ? tr('c_colours') : t === 'bw' ? tr('c_bw') : tr('c_tint', {name: tr('c_' + t) === 'c_' + t ? t : tr('c_' + t)}));
 // Same calculation as tint() in images.py: the image saved must be the one that was seen.
@@ -152,13 +153,19 @@ function tones(hex) {
   const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
   return v.map(x => [x * 0.15, x, x + (1 - x) * 0.88]);
 }
+// A tint is a colour of the settings, black and white, or #rrggbb; nothing else reaches the filter.
+const tintOk = t => t === 'bw' || Object.prototype.hasOwnProperty.call(D.colours, t) || /^#[0-9a-f]{6}$/i.test(t);
 function filterFor(t) {
+  if (!tintOk(t)) return '';
   const id = 't-' + t.replace('#', '');
   if (document.getElementById(id)) return id;
   const table = t === 'bw' ? [[0, 1], [0, 1], [0, 1]] : tones(D.colours[t] || t);
-  const l = '.299 .587 .114 0 0 ', f = ['R', 'G', 'B'].map((x, i) => '<feFunc' + x + ' type="table" tableValues="' + table[i].map(v => v.toFixed(4)).join(' ') + '"/>');
-  $('#filters').insertAdjacentHTML('beforeend', '<filter id="' + id + '" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">' +
-    '<feColorMatrix type="matrix" values="' + l + l + l + '0 0 0 1 0"/><feComponentTransfer>' + f.join('') + '</feComponentTransfer></filter>');
+  const svg = (tag, attrs) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
+  const filter = svg('filter', {id, x: 0, y: 0, width: 1, height: 1, 'color-interpolation-filters': 'sRGB'}), transfer = svg('feComponentTransfer', {});
+  const l = '.299 .587 .114 0 0 ';
+  filter.append(svg('feColorMatrix', {type: 'matrix', values: l + l + l + '0 0 0 1 0'}), transfer);
+  transfer.append(...['R', 'G', 'B'].map((x, i) => svg('feFunc' + x, {type: 'table', tableValues: table[i].map(v => v.toFixed(4)).join(' ')})));
+  $('#filters').append(filter);
   return id;
 }
 
@@ -585,7 +592,7 @@ function renderViewer() {
   $('#format').hidden = !!s.frame; $('#format').value = String(E.formats[s.id] || '');
   const l = $('#caption');
   l.replaceChildren([c.title, c.note, c.author, c.source, c.licence, D.usage && c.usage ? tr('u_' + c.usage) : ''].filter(Boolean).join(' · ') + ' ');
-  if (c.page) l.append(Object.assign(el('a', '', tr('origin')), {href: c.page, target: '_blank', rel: 'noopener'}));
+  if (/^https?:\/\//i.test(c.page || '')) l.append(Object.assign(el('a', '', tr('origin')), {href: c.page, target: '_blank', rel: 'noopener'}));
 }
 function viewerSettings(s, c) {
   const f = view(s, c);

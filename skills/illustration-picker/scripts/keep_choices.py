@@ -39,12 +39,13 @@ import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (USAGE_LABELS, credit_line, default_lang, say, setup_console, slug, t,  # noqa: E402
+from common import (USAGE_LABELS, clean, credit_line, default_lang, inside, say, setup_console, slug, t,  # noqa: E402
                     usage_of)
 from images import save_copy  # noqa: E402
 from settings import FORMAT, SETTINGS, board_id, named_folder, shown_folder  # noqa: E402
 
 LANG = default_lang()
+IMAGE_FILES = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg"}
 IMAGE = re.compile(r"[^=]+\.(jpe?g|png|svg|gif|webp)( · |$)", re.I)
 # "none" and "later" in both languages: they are decisions, not image names.
 WORDS = {"none", "sans image", "later", "plus tard", "après le deck", "apres le deck"}
@@ -138,11 +139,12 @@ def find(recs, slot, file):
 
 
 def remove(dest, credits, slot, name):
-    """Take an image out: its credit, and its copy, to the bin when there is one."""
+    """Take an image out: its credit, and its copy, to the bin when there is one. Only an image
+    written by this script goes: a name read in credits.json may point anywhere."""
     if credits.pop(name, None) is None:
         return
-    f = Path(dest) / name
-    if f.is_file():
+    f = inside(dest, name, flat=True)
+    if f and f.suffix.lower() in IMAGE_FILES and f.is_file():
         try:
             from send2trash import send2trash
             send2trash(str(f))
@@ -155,7 +157,9 @@ def notify_unsplash(c, name):
     """Unsplash guidelines: report the download of a photo actually used."""
     from find_candidates import fetch, unsplash_key
     key = unsplash_key()
-    if c.get("source") != "unsplash" or not c.get("download_location") or not key:
+    where = urllib.parse.urlsplit(str(c.get("download_location") or ""))
+    # The key goes to Unsplash only: the address is read from a record, which may have been edited.
+    if c.get("source") != "unsplash" or not key or where.scheme != "https" or where.hostname != "api.unsplash.com":
         return
     try:
         fetch(c["download_location"], {"Authorization": "Client-ID " + key}, timeout=15)
@@ -188,6 +192,7 @@ def write_sources(dest, rows):
 
 
 def row(name, slot, c):
+    c = {k: clean(v) if isinstance(v, str) else v for k, v in c.items()}
     host = urllib.parse.urlparse(c.get("page", "")).netloc.replace("www.", "")
     return [("file", "`%s`" % name), ("slot", slot), ("source", c.get("source", "")), ("licence", c.get("licence", "")),
             ("usage", USAGE_LABELS[LANG].get(usage_of(c), "")), ("author", c.get("author", "") or "-"),
@@ -229,7 +234,10 @@ def keep(dest, choices, replace=False, complete=False):
             continue
         colour = chosen.get("tint")
         try:
-            save_copy(base / folder / c["file"], dest / name, chosen.get("crop"), SETTINGS["colours"].get(colour, colour))
+            source = inside(base / folder, c["file"], flat=True)
+            if not source:
+                raise OSError(c["file"])
+            save_copy(source, dest / name, chosen.get("crop"), SETTINGS["colours"].get(colour, colour))
         except ImportError:
             say(LANG, "copy_failed", slot=slot, file=c["file"], why=t(LANG, "need_pillow"))
             failed += 1
@@ -243,7 +251,7 @@ def keep(dest, choices, replace=False, complete=False):
                 remove(dest, credits, slot, old)
         usage, changed = usage_of(c), bool(chosen.get("crop") or colour)
         # "candidate" and the settings let the board show this choice again as it is.
-        credits[name] = {"credit": credit_line(c, LANG, changed), "slot": slot,
+        credits[name] = {"credit": clean(credit_line(c, LANG, changed)), "slot": slot,
                          "candidate": c["file"] if source_slot == slot else "%s/%s" % (source_slot, c["file"]),
                          "source": c.get("source", ""), "author": c.get("author", ""), "licence": c.get("licence", ""),
                          "usage": usage, "page": c.get("page", ""), "concept": c.get("concept", ""), **chosen}

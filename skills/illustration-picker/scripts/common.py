@@ -39,6 +39,26 @@ def default_lang():
     return "fr" if loc.lower().startswith("fr") else "en"
 
 
+def inside(folder, name, flat=False):
+    """The path of a file name read from a record or credits.json, or None when it would leave
+    the folder: "..", an absolute path, a drive or a network path (\\\\server\\share)."""
+    name = str(name or "")
+    if not name or "\x00" in name or re.match(r"^([\\/]|[A-Za-z]:)", name) or (flat and re.search(r"[\\/]", name)):
+        return None
+    folder = os.path.realpath(folder)
+    path = os.path.realpath(os.path.join(folder, name))
+    if os.path.commonpath([folder, path]) != folder or path == folder:
+        return None
+    from pathlib import Path
+    return Path(path)
+
+
+def clean(text, limit=200):
+    """Text from the web, on one line: no line breaks or control characters to forge a heading
+    in SOURCES.md or a line in what the agent reads."""
+    return re.sub(r"[\x00-\x1f\x7f\u2028\u2029\s]+", " ", str(text or "")).strip()[:limit]
+
+
 def slug(name):
     """File-safe form of a slot name."""
     return re.sub(r"[^A-Za-z0-9._-]", "-", name.strip())
@@ -164,7 +184,6 @@ MESSAGES = {
         "no_record": "Aucune fiche dans {path}",
         "board_written": "{slots} emplacement(s), {n} vignettes -> {file}",
         "board_opened": "Ouverte dans le navigateur. Sinon, ouvrez ce fichier : {file}",
-        "board_js_broken": "ATTENTION, le JavaScript de la planche est cassé :",
         "header_mismatch": ("ARRÊT : ce récapitulatif vient de la planche « {got} », or --dest "
                             "désigne « {want} ». Rien n'a été écrit."),
         "no_recap": "Ni --choice ni récapitulatif : {file} est absent.",
@@ -233,7 +252,6 @@ MESSAGES = {
         "no_record": "No record in {path}",
         "board_written": "{slots} slot(s), {n} thumbnails -> {file}",
         "board_opened": "Opened in the browser. If not, open this file: {file}",
-        "board_js_broken": "WARNING, the board's JavaScript is broken:",
         "header_mismatch": ("STOP: this summary comes from the board \"{got}\", but --dest "
                             "points to \"{want}\". Nothing was written."),
         "no_recap": "Neither --choice nor a summary: {file} is missing.",

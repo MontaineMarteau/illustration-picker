@@ -30,7 +30,6 @@ import argparse
 import hashlib
 import json
 import re
-import subprocess
 import sys
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
@@ -39,7 +38,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slides as deck_slides  # noqa: E402
-from common import BOARD_TEXT, default_lang, kind_of, say, setup_console, slug, usage_of  # noqa: E402
+from common import BOARD_TEXT, clean, default_lang, inside, kind_of, say, setup_console, slug, usage_of  # noqa: E402
 from images import has_pillow, shown_size, thumbnail  # noqa: E402
 from settings import FORMAT, SETTINGS, board_id, cache_dir, natural, shown_folder  # noqa: E402
 
@@ -85,8 +84,8 @@ def already_kept(dest):
             continue
         candidate = v.get("candidate")
         if not candidate:
-            kept, folder = dest / name, dest / FORMAT.folder / slug(slot)
-            if not (kept.is_file() and folder.is_dir()):
+            kept, folder = inside(dest, name, flat=True), dest / FORMAT.folder / slug(slot)
+            if not (kept and kept.is_file() and folder.is_dir()):
                 continue
             mark = hashlib.md5(kept.read_bytes()).hexdigest()
             candidate = next((p.name for p in folder.iterdir() if p.is_file()
@@ -96,9 +95,31 @@ def already_kept(dest):
         if slot in out:
             out[slot]["list"].append(candidate)
         else:
-            out[slot] = {"f": candidate, "list": [candidate], "crop": v.get("crop"), "whole": v.get("whole"),
-                         "tint": v.get("tint", "")}
+            out[slot] = {"f": candidate, "list": [candidate], "crop": crop_of(v.get("crop")), "whole": v.get("whole") is True,
+                         "tint": tint_of(v.get("tint"))}
     return out
+
+
+def tint_of(value):
+    """A colour named in the settings, black and white, or #rrggbb; anything else is dropped,
+    since the page builds a colour filter from it."""
+    value = str(value or "")
+    return value if value == "bw" or value in SETTINGS["colours"] or re.fullmatch(r"#[0-9a-fA-F]{6}", value) else ""
+
+
+def crop_of(value):
+    """Four numbers between 0 and 100, or nothing."""
+    try:
+        numbers = [float(x) for x in value]
+    except (TypeError, ValueError):
+        return None
+    return numbers if len(numbers) == 4 and all(0 <= x <= 100 for x in numbers) else None
+
+
+def web_link(value):
+    """Only an http or https address becomes a link on the page."""
+    value = str(value or "").strip()
+    return value if re.match(r"^https?://", value, re.I) else ""
 
 
 def assumed_frame(slot):
@@ -127,31 +148,12 @@ def places_of(d, dest, base):
     """Where the same image appears on a web page, each place with its own format."""
     out = []
     for p in d.get("places") or []:
-        shot = Path(dest) / p["image"]
+        shot = inside(dest, p.get("image"))
+        if not shot or not shot.is_file():
+            continue
         w, h = shown_size(shot)
         out.append({"title": p.get("title", ""), "img": link(shot, base), "ratio": w / h, "frame": p["frame"]})
     return out
-
-
-def check_js(page, base):
-    """A syntax error in the JavaScript makes the board silent: let node read it first.
-
-    Without node, the board opens all the same.
-    """
-    tmp = Path(base) / "_board_check.js"
-    try:
-        tmp.write_text(re.search(r"<script>(.*)</script>", page, re.S).group(1), encoding="utf-8")
-        r = subprocess.run(["node", "--check", str(tmp)], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=25)
-        if r.returncode:
-            say(LANG, "board_js_broken")
-            print((r.stderr or "").strip()[:400])
-            return False
-    except (OSError, subprocess.SubprocessError):
-        pass
-    finally:
-        tmp.unlink(missing_ok=True)
-    return True
 
 
 def build(dest, title="", deck=None, content=None, fresh=False):
@@ -176,13 +178,14 @@ def build(dest, title="", deck=None, content=None, fresh=False):
         say(LANG, "no_pillow")
 
     def candidate(folder, c, recommended):
-        path = base / folder / str(c.get("file", ""))
-        if not path.is_file():
+        path = inside(base / folder, c.get("file"), flat=True)
+        if not path or not path.is_file():
             return None
         w, h = shown_size(path)
         mini = minis / ("%s-%s-%d.jpg" % (folder, path.stem, path.stat().st_size))
         src = "%s/%s" % (quote(folder), quote(c["file"]))
-        out = {k: c.get(k) or "" for k in ("title", "note", "source", "author", "licence", "page", "concept")}
+        out = {k: clean(c.get(k)) for k in ("title", "note", "source", "author", "licence", "concept")}
+        out["page"] = web_link(c.get("page"))
         reason = c.get("reason")
         return dict(out, f=c["file"], src=src, mini=link(mini, base) if pillow and thumbnail(path, mini) else src,
                     w=w or c.get("width") or 4, h=h or c.get("height") or 3, n=rank(c), kind=kind_of(c),
@@ -236,7 +239,6 @@ def build(dest, title="", deck=None, content=None, fresh=False):
                        ("DATA", json.dumps(data, ensure_ascii=False).replace("<", "\\u003c"))):
         page = page.replace("{{%s}}" % key, value)
     out.write_text(page, encoding="utf-8")
-    check_js(page, base)
     if returned:
         say(LANG, "shown_anyway", n=returned)
     return out, len(slots), total

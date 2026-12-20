@@ -33,9 +33,11 @@ A new run adds to what is there: numbering goes on, the record merges.
 """
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
 import re
+import socket
 import ssl
 import sys
 import time
@@ -47,7 +49,7 @@ from itertools import zip_longest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import REPO, default_lang, say, setup_console, slug, t, usage_of  # noqa: E402
+from common import REPO, clean, default_lang, say, setup_console, slug, t, usage_of  # noqa: E402
 from images import image_info  # noqa: E402
 from settings import FORMAT, key  # noqa: E402
 
@@ -85,7 +87,51 @@ def ascii_url(url):
                                     urllib.parse.quote(p.fragment, safe=keep)))
 
 
+MAX_BYTES = 30 * 1024 * 1024  # an image or a page larger than this is not an illustration
+# An SVG can carry a script: harmless in the board, not on a website where it would be published.
+UNSAFE_SVG = re.compile(rb"<script|<foreignobject|javascript:|\son[a-z]+\s*=", re.I)
+
+
+class Refused(urllib.error.URLError):
+    """An address the tool does not open."""
+
+
+def check_address(url):
+    """http or https on the internet only: a web page can point at file:///, at localhost or at
+    a box on the local network, and the tool must not read or call them for it."""
+    p = urllib.parse.urlsplit(url)
+    if p.scheme not in ("http", "https") or not p.hostname:
+        raise Refused("scheme")
+    try:
+        addresses = {a[4][0] for a in socket.getaddrinfo(p.hostname, None)}
+    except (socket.gaierror, UnicodeError):
+        return  # unknown name: the request itself will fail
+    for a in addresses:
+        ip = ipaddress.ip_address(a.split("%")[0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+            raise Refused("local address")
+
+
+class CheckedRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirection is checked like the first address."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        check_address(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+urllib.request.install_opener(urllib.request.build_opener(CheckedRedirect))
+
+
+def read_capped(response):
+    data = response.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise Refused("too large")
+    return data
+
+
 def fetch(url, headers=None, binary=False, timeout=25):
+    check_address(ascii_url(url))
     h = {"User-Agent": UA,
          "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.8" if LANG == "fr" else "en-US,en;q=0.9"}
     host = urllib.parse.urlsplit(url).netloc
@@ -99,7 +145,7 @@ def fetch(url, headers=None, binary=False, timeout=25):
     h.update(headers or {})
     req = urllib.request.Request(ascii_url(url), headers=h)
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        d = r.read()
+        d = read_capped(r)
     return d if binary else d.decode("utf-8", "replace")
 
 
@@ -490,8 +536,8 @@ def collect(cands, folder, keep=24):
             explain(e)
             continue
         kind, w, h = image_info(data)
-        if not kind:
-            continue  # an error page or a file that is not an image
+        if not kind or (kind == "svg" and UNSAFE_SVG.search(data)):
+            continue  # an error page, a file that is not an image, an SVG with a script
         if len(data) < (MIN_BYTES_SVG if kind == "svg" else MIN_BYTES_DRAWING if c.get("kind") == "drawing" else MIN_BYTES):
             continue
         digest = hashlib.md5(data).hexdigest()
@@ -499,6 +545,8 @@ def collect(cands, folder, keep=24):
             continue
         # An xkcd strip is small and often very long: it would fail the thresholds.
         strip = c["source"] == "xkcd"
+        if kind == "svg" and w and h and (max(w, h) < 200 or w / h > 4 or h / w > 3):
+            continue  # a wordmark or an icon drawn in SVG, not an illustration
         if kind != "svg":
             if w < (280 if strip else MIN_WIDTH):
                 continue
@@ -509,7 +557,8 @@ def collect(cands, folder, keep=24):
         n += 1
         name = "%02d-%s.%s" % (n, c["source"], kind)
         (folder / name).write_bytes(data)
-        c = dict(c, file=name, width=w, height=h, bytes=len(data))
+        c = dict({k: clean(v, 300) if isinstance(v, str) and k != "url" else v for k, v in c.items()},
+                 file=name, width=w, height=h, bytes=len(data))
         c["usage"] = usage_of(c)
         kept.append(c)
         print("  %-18s %5d x %-5d %-9s %s" % (name, w, h, c["source"], c.get("title", "")[:45]))

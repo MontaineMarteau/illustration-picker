@@ -25,6 +25,7 @@ from settings import cache_dir
 
 WIDTH = 1600
 PP_ALERTS_NONE = 1
+FORCE_DISABLE_MACROS = 3  # msoAutomationSecurityForceDisable: Office enables macros by default under automation
 
 
 def pictures(shapes, dx=0.0, dy=0.0, kx=1.0, ky=1.0):
@@ -87,8 +88,8 @@ def export_with_powerpoint(deck, folder):
         app, running = win32com.client.GetActiveObject("PowerPoint.Application"), True
     except Exception:
         app, running = win32com.client.Dispatch("PowerPoint.Application"), False
-    alerts = app.DisplayAlerts
-    app.DisplayAlerts = PP_ALERTS_NONE
+    alerts, security = app.DisplayAlerts, app.AutomationSecurity
+    app.DisplayAlerts, app.AutomationSecurity = PP_ALERTS_NONE, FORCE_DISABLE_MACROS
     try:
         pres = app.Presentations.Open(str(deck), True, False, False)  # read only, without a window
         try:
@@ -97,7 +98,7 @@ def export_with_powerpoint(deck, folder):
             pres.Close()
     finally:
         try:
-            app.DisplayAlerts = alerts
+            app.DisplayAlerts, app.AutomationSecurity = alerts, security
             if not running and app.Presentations.Count == 0:
                 app.Quit()
         except Exception:
@@ -127,7 +128,7 @@ def prepare(dest, deck, notes=None, redo=False, exporter=export_with_powerpoint,
     """{ratio, frames, slides, largest, folder, deck}, or None when the slides cannot be shown."""
     lang = lang or default_lang()
     deck = Path(deck).resolve()
-    if not deck.is_file():
+    if not deck.is_file() or deck.suffix.lower() != ".pptx":  # .pptm and the like carry macros
         say(lang, "slides_failed", err=deck.name)
         return None
     cache, stat = cache_dir(dest), deck.stat()

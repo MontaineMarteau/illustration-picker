@@ -15,6 +15,15 @@ The choice board is new. Records written by 1.0.0 still open; summaries copied f
 - The agent shows every valid image it found; it sets one aside only for a stated reason (unsuitable, off topic, quality, rights, brand, duplicate, refused by you).
 - Optional settings file `~/.illustration-picker.json`: your own Unsplash and Pixabay keys, language, colours, names of the files on disk.
 
+Security, after an audit:
+- Downloads: http and https only, never a local file nor the local network, 30 MB at most; an SVG that carries a script is not kept.
+- A file name read from a record or from `credits.json` never leaves its folder: nothing outside the folder is read, copied or deleted.
+- The Unsplash key is sent to `api.unsplash.com` only.
+- The board accepts only valid colours, crops and http(s) links; it builds no HTML from data.
+- Text from the web is kept on one line, and the skill tells the agent it is data, never instructions.
+- PowerPoint opens the copy of a deck with macros disabled, and only a `.pptx`.
+- No program is started from the project folder (the board's JavaScript is checked by the tests instead).
+
 Changed behaviour: a pasted summary replaces the image already kept for a slot (it only writes what changed on the board). With `--choice`, `--redo` is still needed.
 
 ## 1.0.0 — 11 December 2026
