@@ -1,0 +1,43 @@
+[project]
+name = "illustration-picker"
+version = "2.0.0"
+description = "Find, choose and credit the illustrations of a deck, a document or a web page, with your agent."
+requires-python = ">=3.10"
+license = "MIT"
+readme = "README.md"
+dependencies = []
+
+[project.optional-dependencies]
+images = ["pillow>=10.3"]
+slides = ["pillow>=10.3", "python-pptx", "pywin32; sys_platform == 'win32'"]
+bin = ["send2trash"]
+dev = ["ruff==0.17.8", "playwright", "pillow>=10.3", "python-pptx"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py310"
+src = ["skills/illustration-picker/scripts", "tests"]
+
+[tool.ruff.lint]
+# E/W pycodestyle, F pyflakes, B bugbear, I import order, C90 complexity, UP modern syntax,
+# SIM simplifications, RET returns, PIE misc., ANN the types of every function of the scripts.
+select = ["E", "W", "F", "B", "I", "C90", "UP", "SIM", "RET", "PIE", "ANN001", "ANN201", "ANN202"]
+ignore = [
+    "UP031",   # printf-style formatting: the messages and their translations use it throughout
+    "SIM105",  # contextlib.suppress: an except with its comment says why the error is expected
+    "RET505",  # else after return: kept where both branches read as one decision
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.isort]
+known-first-party = ["files", "settings", "messages", "rules", "licences", "net", "images", "sources", "summary",
+                     "slides", "find_candidates", "build_board", "keep_choices", "_paths", "helpers"]
+
+[tool.ruff.lint.per-file-ignores]
+# The scripts put their folder on the import path before importing their neighbours.
+"skills/illustration-picker/scripts/find_candidates.py" = ["E402"]
+"skills/illustration-picker/scripts/build_board.py" = ["E402"]
+"skills/illustration-picker/scripts/keep_choices.py" = ["E402"]
+"tests/*" = ["E402", "ANN001", "ANN201", "ANN202"]
