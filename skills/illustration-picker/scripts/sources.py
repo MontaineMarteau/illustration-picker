@@ -75,7 +75,7 @@ class Page(HTMLParser):
         self._figure: tuple[list, list] | None = None
         self._text: list | None = None
         self._in_title = False
-        self._deadline: float | None = None  # set by read_page before close()
+        self._deadline: float | None = None  # set by close_within
 
     def handle_starttag(self, tag: str, attrs: list) -> None:
         a = {k: v or "" for k, v in attrs}
@@ -115,6 +115,11 @@ class Page(HTMLParser):
         if self._text is not None:
             self._text.append(data)
 
+    def close_within(self, seconds: float) -> None:
+        """close(), given up with PageRefused("too_slow") once seconds have passed."""
+        self._deadline = time.monotonic() + seconds
+        self.close()
+
     @property
     def images(self) -> list[str]:
         """og:image first, then the <img> of the body."""
@@ -128,8 +133,7 @@ def read_page(html: str) -> Page:
     read that end in quadratic time: hours for a crafted page of 1 MB."""
     p = Page()
     p.feed(html)  # linear on every release: what is left open waits for close()
-    p._deadline = time.monotonic() + CLOSE_BUDGET
-    p.close()
+    p.close_within(CLOSE_BUDGET)
     return p
 
 
