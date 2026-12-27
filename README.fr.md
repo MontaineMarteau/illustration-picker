@@ -6,7 +6,7 @@ Un skill pour Claude Code et d'autres agents de code. Il cherche des illustratio
 
 ![La planche de choix](docs/board-fr.png)
 
-*L'image sous la souris s'essaie dans la vraie slide ; un clic la choisit. Images : Metropolitan Museum of Art et Art Institute of Chicago, domaine public.*
+*À gauche, votre présentation ; à droite, les images trouvées. L'image sous la souris s'essaie dans la vraie slide ; un clic la choisit. Images : Metropolitan Museum of Art et Art Institute of Chicago, domaine public.*
 
 ## Fonctionnement
 
@@ -119,7 +119,7 @@ Les mots de la recherche partent vers les sources utilisées, et les images en s
 
 ## Limites
 
-Version 2.0.1, décembre 2026, partagée en l'état. Les scripts dépendent d'API publiques qui changent : deux d'entre elles ont changé entre octobre et décembre 2026. Si une source ne répond plus, les autres continuent, et `python find_candidates.py --sources` indique les sources ouvertes.
+Version 2.1.0, décembre 2026, partagée en l'état. Les scripts dépendent d'API publiques qui changent : deux d'entre elles ont changé entre octobre et décembre 2026. Si une source ne répond plus, les autres continuent, et `python find_candidates.py --sources` indique les sources ouvertes.
 
 ## Utiliser depuis Python
 

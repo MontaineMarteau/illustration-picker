@@ -80,6 +80,8 @@ function translate() {
   $$('[data-t]').forEach(n => { n.textContent = tr(n.dataset.t); });
   $$('[data-tt]').forEach(n => { n.title = tr(n.dataset.tt); });
   $$('[data-tp]').forEach(n => { n.placeholder = tr(n.dataset.tp); });
+  // What the left side holds: a web page shows its places, a deck its slides, a set of logos neither.
+  $('#zone-document').textContent = tr(slots.some(s => s.places) ? 'zone_page' : slots.some(s => s.frame) ? 'zone_deck' : 'zone_document');
   $('#slots').setAttribute('aria-label', tr('slots_label')); $('#wall').setAttribute('aria-label', tr('images_label'));
   $$('#tints [data-c]').forEach(n => { n.title = tintName(n.dataset.c); n.setAttribute('aria-label', n.title); });
   $$('#format option').forEach(n => { if (n.dataset.f) n.textContent = tr(n.dataset.f); });
@@ -365,6 +367,7 @@ function renderWall(id) {
   const key = JSON.stringify([id, lang, state.filter, guest.map(c => c.ref), shown.map(c => c.ref), folded.map(c => c.ref), innerWidth, innerHeight]);
   $$('#filter button').forEach(b => b.classList.toggle('on', b.dataset.k === state.filter));
   $('#filter').hidden = !state.filter && new Set(inside.map(c => c.kind)).size < 2;
+  $('#count').textContent = tr('zone_count', {n: shown.length, slot: nameOf(s)}); $('#count').title = $('#count').textContent;
   if (key === wallKey) return;
   const same = wallKey && JSON.parse(wallKey)[0] === id, top = same ? box.scrollTop : 0, frag = document.createDocumentFragment();
   wallKey = key;
@@ -404,7 +407,8 @@ function renderSlots() {
     const [cls, mark, phrase] = statusOf(s.id), c = image(s.id), b = el('button', 'slot ' + cls + (s.id === state.current ? ' current' : '')), d = s.multiple ? mosaic(s) : picture(s, c);
     b.type = 'button'; b.dataset.slot = s.id; b.draggable = !!c && !s.multiple; b.title = nameOf(s) + '\n' + phrase;
     if (!s.frame && !s.multiple) d.style.width = 'min(100%,' + 64 * ratio(s, frameOf(s, c)) + 'px)';
-    b.append(d, el('span', 'name', nameOf(s)));
+    // The number of the slide in the deck, never a rank in this list.
+    b.append(el('span', 'number', (/^slide-(\d+)$/i.exec(s.id) || [])[1] || ''), d, el('span', 'name', nameOf(s)));
     if (mark) b.append(el('span', 'mark', mark));
     return b;
   }));

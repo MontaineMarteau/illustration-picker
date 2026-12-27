@@ -6,7 +6,7 @@ A skill for Claude Code and other coding agents that finds illustrations for a s
 
 ![The choice board](docs/board.png)
 
-*The image under the mouse is tried in the real slide; one click chooses it. Images: Metropolitan Museum of Art and Art Institute of Chicago, public domain.*
+*On the left, your presentation; on the right, the images found. The image under the mouse is tried in the real slide; one click chooses it. Images: Metropolitan Museum of Art and Art Institute of Chicago, public domain.*
 
 ## How it works
 
@@ -119,7 +119,7 @@ The search words go to the sources you use, and the images are downloaded from t
 
 ## Limits
 
-Version 2.0.1, December 2026, shared as it is. The scripts depend on public APIs that change: two of them changed between October and December 2026. If a source stops answering, the others go on, and `python find_candidates.py --sources` says which sources are open.
+Version 2.1.0, December 2026, shared as it is. The scripts depend on public APIs that change: two of them changed between October and December 2026. If a source stops answering, the others go on, and `python find_candidates.py --sources` says which sources are open.
 
 ## Use from Python
 

@@ -193,6 +193,38 @@ class Page(unittest.TestCase):
                 h + 1,
             )
 
+    def test_the_two_zones_are_told_apart(self):
+        """On a screenshot, the document of the user is not mistaken for the images found."""
+        p = self.p
+        title, count = p.locator("#zone-document"), p.locator("#count")
+        self.assertEqual((title.inner_text(), count.inner_text()), ("Your presentation", "4 for “My talk”"))
+        p.locator('#filter button[data-k="drawing"]').click()
+        self.slot("slide-10").click()
+        self.assertEqual(count.inner_text(), "1 for “Ten”", "the count is the one of the images on screen")
+        self.assertEqual(p.locator("#slots .number").all_inner_texts(), ["", "2", "10"], "the number of the slide, not a rank")
+        light = """s => { const c = getComputedStyle(document.querySelector(s)).backgroundColor.match(/\\d+/g).map(Number);
+            return (c[0] + c[1] + c[2]) / 3; }"""
+        self.assertLess(p.evaluate(light, "#side"), 60)
+        self.assertGreater(p.evaluate(light, "#wall"), 230)
+        p.locator("#lang").click()
+        self.assertEqual((title.inner_text(), count.inner_text()), ("Votre présentation", "1 pour « Ten »"))
+
+    def test_the_text_of_the_dark_side_can_be_read(self):
+        """WCAG AA: 4.5 to 1 between a text and the background it is written on."""
+        self.card("cover/01-unsplash.jpg").hover()
+        faint = self.p.evaluate("""() => {
+            const rgb = s => s.match(/[\\d.]+/g).map(Number);
+            const lum = c => { const [r, g, b] = c.map(v => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+                return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+            const back = n => { for (; n; n = n.parentElement) { const c = rgb(getComputedStyle(n).backgroundColor);
+                if (c.length < 4 || c[3] > 0) return c.slice(0, 3); } return [255, 255, 255]; };
+            return $$('#side *').filter(n => !n.closest('.picture') && !n.disabled && n.offsetParent &&
+                [...n.childNodes].some(t => t.nodeType === 3 && t.data.trim())).map(n => {
+                const a = lum(rgb(getComputedStyle(n).color).slice(0, 3)), b = lum(back(n));
+                return [n.id || n.className, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)]; }).filter(x => x[1] < 4.5);
+        }""")
+        self.assertEqual(faint, [])
+
     def test_click_hover_discard_filter(self):
         p = self.p
         self.assertEqual(
@@ -323,6 +355,7 @@ class Page(unittest.TestCase):
         other = self.p.locator("#elsewhere .frame img")
         self.card("cover/01-unsplash.jpg").click()
         self.assertEqual((len(self.lines), other.count()), (1, 1))
+        self.assertEqual(self.p.locator("#zone-document").inner_text(), "Your page")
         self.assertEqual(other.get_attribute("src"), self.p.locator("#preview .frame img").get_attribute("src"))
         before = other.bounding_box()["width"]
         self.p.evaluate("(() => { adjust('cover', image('cover'), {z: 2}); render(); })()")
@@ -335,6 +368,9 @@ class Page(unittest.TestCase):
         for n in ("03-unsplash.jpg", "01-unsplash.jpg"):
             self.card("cover/" + n).click()
         self.assertEqual(self.lines, ["cover = 01-unsplash.jpg, 03-unsplash.jpg"])
+        self.content = {}
+        self.open()
+        self.assertEqual(self.p.locator("#zone-document").inner_text(), "Your document", "no slide here")
         self.assertEqual(self.record(self.summary)[0], 0)
         self.assertTrue((self.dest / "cover-01-unsplash.jpg").exists() and (self.dest / "cover-03-unsplash.jpg").exists())
         self.open()
