@@ -221,13 +221,21 @@ def tint(im: Any, colour: str) -> Any:
     return Image.merge("RGB", bands)
 
 
-def save_copy(source: Path, target: Path, root: Path, crop: list[float] | None = None, colour: str | None = None) -> None:
+def save_copy(
+    source: Path,
+    target: Path,
+    root: Path,
+    crop: list[float] | None = None,
+    colour: str | None = None,
+    source_root: Path | None = None,
+) -> None:
     """Copy the candidate, its bytes only; it is rewritten only when a crop (left, top, width,
     height in %) or a colour ("bw" or #rrggbb) was chosen. Raises OSError for a file that cannot
     be read or written, ImageRefused for a file that is not a web image or is damaged, ImportError
-    when a crop or a colour needs Pillow."""
+    when a crop or a colour needs Pillow. Neither file may leave root through a link; source_root is
+    the limit of the candidate when it is kept elsewhere."""
     source, target = Path(source), Path(target)
-    data = read_file(source, root)
+    data = read_file(source, source_root or root)
     if image_info(data)[0] not in RASTER:
         raise ImageRefused(source.name)
     if not crop and not colour:

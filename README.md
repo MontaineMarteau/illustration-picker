@@ -86,7 +86,7 @@ None is needed. To use your own colours, or always the same language, write `~/.
 {"lang": "en", "colours": {"brand": "#007F9E"}}
 ```
 
-Your colours replace the four offered by default. The file named by the variable `ILLUSTRATION_PICKER_SETTINGS` is read over it: a project can have its own settings, and keep your keys. The other settings are listed at the top of `scripts/settings.py`; a file that cannot be used stops the scripts and says why.
+Your colours replace the four offered by default. The file named by the variable `ILLUSTRATION_PICKER_SETTINGS` is read over it: a project can have its own settings, and keep your keys. In a folder synchronised with a cloud, `"candidates": "D:/cache/candidates"` keeps the candidates and the board out of it: only the images you keep are written in your project. The other settings are listed at the top of `scripts/settings.py`; a file that cannot be used stops the scripts and says why.
 
 ### Proxy
 
@@ -119,7 +119,7 @@ The search words go to the sources you use, and the images are downloaded from t
 
 ## Limits
 
-Version 2.1.0, December 2026, shared as it is. The scripts depend on public APIs that change: two of them changed between October and December 2026. If a source stops answering, the others go on, and `python find_candidates.py --sources` says which sources are open.
+Version 2.2.0, December 2026, shared as it is. The scripts depend on public APIs that change: two of them changed between October and December 2026. If a source stops answering, the others go on, and `python find_candidates.py --sources` says which sources are open.
 
 ## Use from Python
 

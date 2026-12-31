@@ -97,13 +97,14 @@ def already_kept(dest: Path) -> dict[str, dict]:
     except settings.CreditsError:  # credits.json written by another tool: the board starts empty
         return {}
     out: dict[str, dict] = {}
+    base, limit = settings.candidates_dir(dest)
     for name, v in credits.items():
         slot = v.get("slot", "") if isinstance(v, dict) else ""
         candidate = v.get("candidate") if slot else None
         if slot and not candidate:
-            kept, folder = inside(dest, name, flat=True, root=dest), inside(dest / settings.fmt().folder, slug(slot), root=dest)
+            kept, folder = inside(dest, name, flat=True, root=dest), inside(base, slug(slot), root=limit)
             mark = md5_of(kept, dest) if kept and folder and folder.is_dir() else None
-            candidate = next((p.name for p in folder.iterdir() if md5_of(p, dest) == mark), None) if mark else None
+            candidate = next((p.name for p in folder.iterdir() if md5_of(p, limit) == mark), None) if mark else None
         if not candidate:
             continue
         if slot in out:
@@ -161,7 +162,8 @@ class Board:
     """What every slot of one board needs to be read."""
 
     dest: Path
-    base: Path
+    base: Path  # the candidates and the page
+    limit: Path  # the folder no candidate may leave through a link
     deck: dict | None
     content: dict
     kept: dict
@@ -170,9 +172,9 @@ class Board:
 
     def candidate(self, folder: str, c: dict, recommended: list) -> dict | None:
         """What the page shows of one candidate; None for a file that is not a web image."""
-        path = inside(self.base / folder, c.get("file"), flat=True, root=self.dest)
+        path = inside(self.base / folder, c.get("file"), flat=True, root=self.limit)
         try:
-            data = read_file(path, self.dest) if path else b""
+            data = read_file(path, self.limit) if path else b""
         except OSError:
             return None
         if image_info(data)[0] not in RASTER:
@@ -262,7 +264,8 @@ def build(
     """
     dest = Path(dest).resolve()
     fmt, s = settings.fmt(), settings.get()
-    base, content = dest / fmt.folder, content or {}
+    base, limit = settings.candidates_dir(dest)
+    content = content or {}
     found, skipped = fmt.records(dest)
     for f, e in skipped:
         say("record_skipped", file=clean(f.name), why=reason(e))
@@ -274,7 +277,7 @@ def build(
         thumbs.mkdir(parents=True, exist_ok=True)
     slots, total, shown_anyway = [], 0, 0
     with ThreadPoolExecutor(4) as pool:
-        board = Board(dest, base, deck, content, {} if anew else already_kept(dest), thumbs, pool)
+        board = Board(dest, base, limit, deck, content, {} if anew else already_kept(dest), thumbs, pool)
         for f, d in found:
             if not slot_ok(d["slot"]):
                 say("slot_skipped", file=clean(f.name))  # its lines would add lines to the summary
@@ -306,7 +309,7 @@ def build(
         "slots": slots,
     }
     out = base / (fmt.anew if anew else fmt.board)
-    write_file(out, render(data, title), dest)
+    write_file(out, render(data, title), limit)
     if shown_anyway:
         say("shown_anyway", n=shown_anyway)
     return out, len(slots), total

@@ -86,7 +86,7 @@ Aucun n'est nécessaire. Pour utiliser vos couleurs, ou garder toujours la même
 {"lang": "fr", "colours": {"charte": "#007F9E"}}
 ```
 
-Vos couleurs remplacent les quatre proposées par défaut. Le fichier nommé par la variable `ILLUSTRATION_PICKER_SETTINGS` est lu par-dessus : un projet peut avoir ses propres réglages, et garder vos clés. Les autres réglages sont listés en tête de `scripts/settings.py` ; un fichier inutilisable arrête les scripts en disant pourquoi.
+Vos couleurs remplacent les quatre proposées par défaut. Le fichier nommé par la variable `ILLUSTRATION_PICKER_SETTINGS` est lu par-dessus : un projet peut avoir ses propres réglages, et garder vos clés. Dans un dossier synchronisé avec un cloud, `"candidates": "D:/cache/candidats"` garde les images candidates et la planche hors de ce dossier : seules les images retenues sont écrites dans votre projet. Les autres réglages sont listés en tête de `scripts/settings.py` ; un fichier inutilisable arrête les scripts en disant pourquoi.
 
 ### Proxy
 
@@ -119,7 +119,7 @@ Les mots de la recherche partent vers les sources utilisées, et les images en s
 
 ## Limites
 
-Version 2.1.0, décembre 2026, partagée en l'état. Les scripts dépendent d'API publiques qui changent : deux d'entre elles ont changé entre octobre et décembre 2026. Si une source ne répond plus, les autres continuent, et `python find_candidates.py --sources` indique les sources ouvertes.
+Version 2.2.0, décembre 2026, partagée en l'état. Les scripts dépendent d'API publiques qui changent : deux d'entre elles ont changé entre octobre et décembre 2026. Si une source ne répond plus, les autres continuent, et `python find_candidates.py --sources` indique les sources ouvertes.
 
 ## Utiliser depuis Python
 

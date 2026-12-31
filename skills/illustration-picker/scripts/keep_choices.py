@@ -252,11 +252,13 @@ def keep_one(p: Project, slot: str, value: str, several: bool, replace: bool) ->
         say("exists", slot=slot, name=(same or [name])[0])
         return True
     colour = chosen.get("tint")
-    source = inside(p.dest / settings.fmt().folder / folder, c["file"], flat=True, root=p.dest)
+    base, limit = settings.candidates_dir(p.dest)
+    source = inside(base / folder, c["file"], flat=True, root=limit)
     try:
         if not source:
             raise FileRefused("outside", c["file"])
-        save_copy(source, p.dest / name, p.dest, chosen.get("crop"), settings.get()["colours"].get(colour, colour))
+        colour = settings.get()["colours"].get(colour, colour)
+        save_copy(source, p.dest / name, p.dest, chosen.get("crop"), colour, source_root=limit)
     except ImportError:
         say("copy_failed", slot=slot, file=c["file"], why=t("need_pillow"))
         return False
@@ -346,9 +348,10 @@ def record_choices(dest: Path | str, choices: list[str], header: str = "", redo:
 
 
 def summary_root(dest: Path | str, summary: Path) -> Path:
-    """The folder a summary is checked against: the project when it is in it (no link on the
-    way), else the summary's own folder."""
-    return Path(dest) if relative_to(summary, dest) is not None else summary.parent
+    """The folder a summary is checked against: the project, or the folder of the candidates,
+    when it is in it (no link on the way), else the summary's own folder."""
+    folders = (Path(dest), settings.candidates_dir(dest)[1])
+    return next((f for f in folders if relative_to(summary, f) is not None), summary.parent)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -365,7 +368,7 @@ def main(argv: list[str] | None = None) -> int:
         settings.get()  # settings that cannot be used are said before anything else
         if a.choice:
             return record_choices(a.dest, a.choice, redo=a.redo)
-        summary = Path(a.summary) if a.summary else Path(a.dest) / settings.fmt().folder / "summary.txt"
+        summary = Path(a.summary) if a.summary else settings.candidates_dir(a.dest)[0] / "summary.txt"
         if not summary.exists():
             say("no_recap", file=summary)
             return 1
