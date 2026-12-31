@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org): the first number changes when something you used no longer works the same way.
 
+## 2.2.0 — 31 December 2026
+
+- New setting `candidates`: a folder where the candidates and the board are kept, out of the project. A project synchronised with a cloud no longer uploads hundreds of images to keep a few. Without it, nothing changes.
+
 ## 2.1.0 — 27 December 2026
 
 - The board tells its two zones apart: your document on the left, on a dark background, and the images found on the right, on a light one. Each zone has a title, and the right one says how many images are shown, and for which slot.

@@ -129,13 +129,13 @@ def gather(dest: Path | str, slot: str, cands: list[dict], what: str = "", conce
     """Download the candidates found and add them to the record of the slot. What the record
     already holds (recommendations, images set aside, frame) survives a new run."""
     fmt = settings.fmt()
-    base = Path(dest) / fmt.folder
+    base, limit = settings.candidates_dir(dest)
     path = base / (slug(slot) + ".json")
-    old = fmt.read_record(path, dest) if path.exists() else {}
+    old = fmt.read_record(path, limit) if path.exists() else {}
     if concept:
         cands = [dict(c, concept=concept) for c in cands]
     say("downloading", slot=slot, n=len(cands))
-    kept = collect(interleave(cands), base / slug(slot), keep, root=Path(dest))
+    kept = collect(interleave(cands), base / slug(slot), keep, root=limit)
     record = dict(
         old,
         slot=slot,
@@ -143,7 +143,7 @@ def gather(dest: Path | str, slot: str, cands: list[dict], what: str = "", conce
         recommended=old.get("recommended", []),
         candidates=old.get("candidates", []) + kept,
     )
-    fmt.write_record(path, record, dest)
+    fmt.write_record(path, record, limit)
     say("added", n=len(kept), total=len(record["candidates"]), file=path)
     return kept
 

@@ -10,6 +10,8 @@ that uses the scripts as a library calls configure() with its own files and valu
       "colours": {"brand": "#007F9E"},      tints offered on the board; replace the default ones
       "show_usage": false,                  hide what each licence allows
       "cache": "D:/cache/illustrations",    thumbnails and exported slides (default: the user cache)
+      "candidates": "D:/cache/candidates",  candidates and boards, out of a synchronised project
+                                            (default: in the project, see candidates_dir)
       "root": "D:/work",                    folders are written relative to it in the summary
       "trust_proxy": true,                  names your computer cannot resolve go to the proxy (README)
       "cover_slots": "(cover|title)",       slots whose image fills the right half
@@ -43,6 +45,7 @@ DEFAULTS: dict[str, Any] = {
     "colours": {"blue": "#1F6FB2", "green": "#2E9E6B", "orange": "#E07B2A", "red": "#C8403A"},
     "show_usage": True,
     "cache": "",
+    "candidates": "",
     "root": "",
     "trust_proxy": False,
     "cover_slots": r"(cover|title|couverture|garde)",
@@ -89,6 +92,7 @@ def _check(s: dict, path: Path | str) -> dict:
         ("format", dict),
         ("lang", str),
         ("cache", str),
+        ("candidates", str),
         ("root", str),
         ("cover_slots", str),
         ("generic_folders", str),
@@ -260,9 +264,10 @@ class Format:
         """([(file, record)], [(file, error)]): the records of the folder, and those that cannot
         be read, for the caller to say."""
         found, skipped = [], []
-        for f in sorted((Path(dest) / self.folder).glob("*.json"), key=natural):
+        folder, limit = candidates_dir(dest, self.folder)
+        for f in sorted(folder.glob("*.json"), key=natural):
             try:
-                d = self.read_record(f, dest)
+                d = self.read_record(f, limit)
             except (RecordError, OSError) as e:
                 skipped.append((f, e))
                 continue
@@ -341,6 +346,19 @@ def cache_dir(dest: Path | str) -> Path:
     dest = Path(dest).resolve()
     mark = hashlib.md5(str(dest).lower().encode("utf-8"), usedforsecurity=False).hexdigest()[:6]
     return cache_root() / ("%s-%s" % (board_id(dest), mark))
+
+
+def candidates_dir(dest: Path | str, name: str = "") -> tuple[Path, Path]:
+    """Where the records, the candidates and the board of dest are, and the folder that none of
+    these files may leave through a link: the project by default. With the setting "candidates",
+    they are kept there under the same path as in "root", or under the name of the board when
+    dest is not in it; only the images kept are written in the project."""
+    name = name or fmt().folder
+    if not get()["candidates"]:
+        return Path(dest) / name, Path(dest)
+    shown = Path(shown_folder(dest))
+    folder = Path(get()["candidates"]) / (cache_dir(dest).name if shown.is_absolute() else shown) / name
+    return folder, folder
 
 
 def shown_folder(dest: Path | str) -> str:
